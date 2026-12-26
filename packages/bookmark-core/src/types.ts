@@ -99,6 +99,13 @@ export interface FixedBackup {
   nodes: NativeNode[]
 }
 
+export interface PrivateIndex {
+  clientId: string
+  bar: string
+  archive: string
+  ids: string[]
+}
+
 export interface LocalPlan {
   token: string
   old: Binding
@@ -167,6 +174,7 @@ export interface StorageState {
   transferBackup?: Backup
   transferJob?: TransferJob | null
   binding?: Binding
+  privateIndex?: PrivateIndex
   sourceSnapshot?: SourceSnapshot
   sourceBackup?: { binding: Binding; snapshot: SourceSnapshot }
   unifiedBackup?: { at: number; initial: InitialBinding[]; before: NativeNode[]; old?: Binding }

@@ -6,6 +6,7 @@ import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } f
 import { inspectSource, LocalMigration } from './migration.ts'
 import { boardFrom, equal, requireSafe, resume, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
+import { guardCapture, snapshotPrivate } from './privacy.ts'
 import type {
   ApplyRequest,
   BackupRequest,
@@ -246,15 +247,21 @@ export class Bridge {
 
   private async commitBoard(binding: Binding, board: NativeNode[]) {
     const snapshot = binding.peer
-      ? snapshotSources(binding, board, (await this.storage.get('sourceSnapshot')).sourceSnapshot)
-      : undefined
+      ? {
+          sourceSnapshot: snapshotSources(
+            binding,
+            board,
+            (await this.storage.get('sourceSnapshot')).sourceSnapshot,
+          ),
+        }
+      : { privateIndex: await snapshotPrivate(this.storage, binding, board) }
     await this.storage.set({
       binding,
       job: null,
       transferJob: null,
       progress: null,
       attachJob: null,
-      ...(snapshot ? { sourceSnapshot: snapshot } : {}),
+      ...snapshot,
     })
   }
 
@@ -280,6 +287,9 @@ export class Bridge {
       missing: [],
       preview: null,
       ...(joining ? { joinJob: null } : {}),
+      ...(joining && !result.binding.peer
+        ? { privateIndex: await snapshotPrivate(this.storage, result.binding, board) }
+        : {}),
       ...(snapshot ? { sourceSnapshot: snapshot } : {}),
     })
     return result.binding
@@ -419,7 +429,9 @@ export class Bridge {
       await this.execute(before, binding, switchPlan(before, binding, binding.active), 'switch')
       binding = (await this.storage.get('binding')).binding!
     }
-    const board = boardFrom(await this.api.getTree(), binding)
+    const tree = await this.api.getTree()
+    const board = boardFrom(tree, binding)
+    await guardCapture(this.storage, binding, tree, board)
     // Keep the latest complete fixed subtrees. Never overwrite them with a
     // partial or empty tree after the browser drops its account roots.
     if (binding.scope === 'account' && binding.fixed.length) {

@@ -1168,3 +1168,154 @@ test('a legacy custom public ID remains a switchable space when there is no buil
   await h.bridge.switchTo('work')
   assert.deepEqual(h.bar.children.map(n=>n.id),['9','3','5'])
 })
+
+for (const browser of ['chromium', 'firefox']) {
+  async function privateFolder() {
+    const h=upgrade(browser==='firefox'?firefox():harness())
+    const {token}=await h.bridge.preview()
+    await h.bridge.bind({token,active:'work',selected:['5'],allowFirefox:true})
+    return h
+  }
+
+  test(browser+' distinguishes fresh drops from private links dragged to the toolbar or a managed folder',async()=>{
+    const h=await privateFolder()
+    const target=h.local.binding.spaces.find(s=>s.id==='home').folder
+    const managed=h.lookup(target).children.find(n=>n.children).id
+    for(const parentId of [h.bar.id,managed]){
+      const before=clone(h.db.wire)
+      await h.api.move('4',{parentId})
+      await assert.rejects(h.boot().sync(),/旧固定项.*移回原目录/)
+      assert.deepEqual(h.db.wire,before)
+      assert.equal(h.lookup('4').parentId,parentId)
+      assert.equal(h.local.outbox.length,0)
+      await h.api.move('4',{parentId:'3'})
+      await h.boot().sync()
+      // Even an identical URL alone cannot establish the identity of a drag.
+      const title='网页链接-'+parentId
+      await h.api.create({parentId,url:h.lookup('4').url,title})
+      await h.boot().sync()
+      assert.equal(h.db.nodes.find(n=>n.title===title)?.spaceId,parentId===managed?'home':'work')
+    }
+    assert(!h.db.nodes.some(n=>n.title==='GitLab'))
+    await h.api.move('3',{parentId:managed})
+    await assert.rejects(h.boot().sync(),/旧固定项/)
+    await h.api.move('3',{parentId:h.bar.id})
+    await h.bridge.sync()
+    const approval=await plan(h,'public','GitLab')
+    await h.bridge.applyMove(approval.token,true)
+    await h.boot().switchTo('home')
+    assert.equal(h.lookup('4').parentId,h.bar.id)
+    assert.equal(h.db.nodes.filter(n=>n.title==='GitLab'&&n.spaceId==='public').length,1)
+  })
+
+  test(browser+' protects original pins across upgrades and new private descendants across offline restarts',async()=>{
+    const h=await privateFolder()
+    delete h.local.privateIndex
+    await h.api.move('4',{parentId:h.bar.id})
+    await assert.rejects(h.boot().sync(),/未上传/)
+    await h.api.move('4',{parentId:'3'})
+    const nested=await h.api.create({parentId:'3',title:'更多私有内容'})
+    const item=await h.api.create({parentId:nested.id,title:'私人',url:'https://example.org/private'})
+    h.db.status='queued'
+    h.lookup('5').title='离线改动'
+    await assert.rejects(h.boot().sync({wake:false}),/暂存/)
+    const saved=clone(h.local.outbox)
+    await h.api.move(nested.id,{parentId:h.bar.id})
+    h.db.status='committed'
+    await assert.rejects(h.boot().sync(),/未上传/)
+    assert.deepEqual(h.local.outbox,saved)
+    assert.equal(h.lookup(item.id).parentId,nested.id)
+    await h.api.move(nested.id,{parentId:'3'})
+    await h.boot().sync()
+    assert.equal(h.local.outbox.length,0)
+    assert(!h.db.nodes.some(n=>n.title==='私人'))
+  })
+
+  test(browser+' never offers a still-visible managed item as deleted, even with stale consent',async()=>{
+    const h=await privateFolder()
+    const id=h.local.binding.links.find(l=>l.native==='5').node.id
+    const before=clone(h.db.wire)
+    for(const parentId of ['3',h.local.binding.archive,h.local.binding.store,h.other.id]){
+      await h.api.move('5',{parentId})
+      h.local.missing=[h.db.nodes.find(n=>n.id===id)]
+      await assert.rejects(h.boot().sync({approved:[id]}),/未传播删除.*移回/)
+      assert.deepEqual(h.local.missing,[])
+      assert.deepEqual(h.db.wire,before)
+      await h.api.move('5',{parentId:h.bar.id})
+      await h.boot().sync()
+    }
+    assert(!h.db.nodes.some(n=>n.deletedAt))
+  })
+
+  test(browser+' blocks native archive reimports after projection, including the contents of a folder',async()=>{
+    const h=await privateFolder()
+    const home=h.lookup(h.local.binding.spaces.find(s=>s.id==='home').folder)
+    const folder=home.children.find(n=>n.children)
+    const item=folder.children[0]
+    h.db.nodes.filter(n=>['b','c'].includes(n.id)).forEach(n=>{n.deletedAt=1234})
+    await h.boot().sync()
+    assert.equal(folder.parentId,h.local.binding.archive)
+    const before=clone(h.db.wire)
+    await h.api.move(item.id,{parentId:h.bar.id})
+    await assert.rejects(h.boot().sync(),/本机存档/)
+    assert.deepEqual(h.db.wire,before)
+    await h.api.move(item.id,{parentId:folder.id})
+    await h.boot().switchTo('home')
+    assert.equal(folder.parentId,h.local.binding.archive)
+    assert.equal(h.db.nodes.filter(n=>n.title==='音乐').length,1)
+  })
+}
+
+test('a pre-index switch backup protects archive items and a new private baseline needs no historical guesses',async()=>{
+  const h=await pins()
+  const archive=h.local.binding.archive
+  const entry=await h.api.create({parentId:archive,title:'归档',url:'https://example.org/archived'})
+  await h.bridge.switchTo('home')
+  for(const key of ['privateIndex','initialBackup','fixedBackup','unifiedBackup'])delete h.local[key]
+  await h.api.move(entry.id,{parentId:h.bar.id})
+  await assert.rejects(h.boot().sync(),/本机存档/)
+  assert.equal(h.db.applied.length,0)
+  await h.api.move(entry.id,{parentId:archive})
+  for(const key of ['privateIndex','switchBackup','projectionBackup'])delete h.local[key]
+  await h.boot().sync()
+  assert(h.local.privateIndex.ids.includes(entry.id))
+  assert(h.local.privateIndex.ids.includes('4'))
+  assert(!JSON.stringify(h.local.privateIndex).includes('https://'))
+  await h.api.move('4',{parentId:h.bar.id})
+  await assert.rejects(h.boot().sync(),/旧固定项/)
+  assert.equal(h.db.applied.length,0)
+})
+
+test('private IDs released by confirmed adoption survive a worker restart between move and acknowledgment',async()=>{
+  const h=await pins()
+  const approval=await plan(h,'home','GitLab')
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    throw Error('模拟重启')
+  }
+  await assert.rejects(h.bridge.applyMove(approval.token,true),/模拟重启/)
+  h.api.move=move
+  await h.boot().sync()
+  await h.boot().switchTo('home')
+  assert.equal(h.lookup('4').parentId,h.bar.id)
+  assert(!h.local.privateIndex.ids.includes('4'))
+  assert.equal(h.db.nodes.filter(n=>n.title==='GitLab').length,1)
+})
+
+test('account archive protection survives temporary disappearance and still permits normal rejoin',async()=>{
+  const h=await dual()
+  const archive=h.local.binding.peer.archive
+  const item=await h.api.create({parentId:archive,title:'存档',url:'https://example.org/private'})
+  await h.bridge.sync()
+  h.hide()
+  await h.bridge.switchTo('home')
+  h.show()
+  await h.boot().sync()
+  await h.api.move(item.id,{parentId:h.account.bar.id})
+  await assert.rejects(h.boot().sync(),/本机存档/)
+  await h.api.move(item.id,{parentId:archive})
+  await h.boot().sync()
+  assert(!h.db.nodes.some(n=>n.url===item.url))
+  assert.equal(h.db.applied.length,1)
+})
