@@ -36,6 +36,9 @@ export interface Binding extends InitialBinding {
   archive: string
   spaces: BoundSpace[]
   links: Link[]
+  /** A dual binding always has a local primary and one account peer. */
+  peer?: Binding
+  accountOffline?: boolean
 }
 
 export interface ApplyRequest {

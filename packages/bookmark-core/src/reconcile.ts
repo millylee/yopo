@@ -1,4 +1,5 @@
 import { childrenOf, equal, findNode, fixed, requireSafe, safeUrl, simulate } from './tree.ts'
+import { partition, protectCopies } from './sources.ts'
 import type {
   Binding, BoundSpace, Capture, CaptureOptions, Change, Link,
   NativeFields, NativeNode, NodeRecord, Plan, RemoteState, Step,
@@ -13,7 +14,7 @@ const under = (b: Binding, space: BoundSpace): string => space.id === b.active ?
 
 // Compare with the last observed native tree, even offline. The caller persists
 // the new baseline and any queued operations in one storage.local write.
-export function collect(
+function collectOne(
   board: NativeNode[], b: Binding, { approved = [], seed = [] }: CaptureOptions = {},
 ): Capture {
   const prev = new Map(b.links.map(link => [link.native, link.node]))
@@ -80,9 +81,41 @@ export function collect(
   return { changes, binding: { ...b, links } }
 }
 
+export function collect(board: NativeNode[], binding: Binding, options: CaptureOptions = {}): Capture {
+  if (!binding.peer) return collectOne(board,binding,options)
+  const b = protectCopies(board,binding)
+  const peer=b.peer!
+  const approved=new Set(options.approved)
+  const capture=(source:Binding,seed:NodeRecord[])=>collectOne(board,source,{
+    seed, approved:source.links.filter(l=>approved.has(l.node.id)).map(l=>l.node.id),
+  })
+  const primary=capture(b,options.seed ?? [])
+  if (b.accountOffline) return primary
+  const cohort=capture(peer,[...(options.seed ?? []),...('binding' in primary?primary.binding.links.map(l=>l.node):[])])
+  if ('missing' in primary || 'missing' in cohort) {
+    const missing=[...('missing' in primary?primary.missing:[]),...('missing' in cohort?cohort.missing:[])]
+    requireSafe(missing.length<=50,'超过 50 个节点缺失，已停止双来源写入。')
+    return {missing}
+  }
+  const changes=[...primary.changes,...cohort.changes]
+  const deletions=changes.filter(c=>c.after.deletedAt!==null).length
+  requireSafe(deletions===0 || (deletions===approved.size && deletions<=50 && !changes.some(c=>!c.before)),
+    '两个来源同时出现新增与缺失，请先核对浏览器同步状态。')
+  return {changes,binding:{...primary.binding,peer:cohort.binding}}
+}
+
 // Project daemon data outside the space-switch transaction. Remote tombstones
 // move only the root of the retired subtree into the local archive.
 export function projection(board: NativeNode[], b: Binding, remote: RemoteState): Plan {
+  if (!b.peer) return projectOne(board,b,remote)
+  const {local,account}=partition(b,remote.nodes)
+  const main=projectOne(board,b,{...remote,nodes:local})
+  if (b.accountOffline) return main
+  const peer=projectOne(board,b.peer,{...remote,nodes:account})
+  return {steps:[...main.steps,...peer.steps],binding:{...main.binding,peer:peer.binding}}
+}
+
+function projectOne(board: NativeNode[], b: Binding, remote: RemoteState): Plan {
   const tree = structuredClone(board)
   const rows = new Map(remote.nodes.map(n => [n.id, n]))
   const bound = new Set(b.spaces.map(s => s.id))

@@ -79,6 +79,29 @@ export function fixed(b: Binding, node: NativeNode): boolean {
 }
 
 export function boardFrom(tree: NativeNode[], b: Binding): NativeNode[] {
+  const main = singleBoard(tree, b)
+  if (!b.peer) return main
+  requireSafe(b.scope==='local' && b.peer.scope==='account' && !b.peer.peer &&
+    b.peer.clientId===b.clientId && equal(b.spaces.map(s=>s.id),b.peer.spaces.map(s=>s.id)),
+    '双来源绑定信息不一致，已停止写入。')
+  if (b.accountOffline) {
+    requireSafe(!tree[0]?.children?.some(n=>n.syncing===true &&
+      (n.folderType==='bookmarks-bar' || n.folderType==='other')), '账户书签已重新出现，请先核对。')
+    return main
+  }
+  const account = singleBoard(tree,b.peer)
+  const seen = new Set<string>()
+  function check(n:NativeNode) {
+    requireSafe(!seen.has(n.id),'不同书签来源返回了重复的原生 ID，已暂停。')
+    seen.add(n.id)
+    n.children?.forEach(check)
+  }
+  const all = [...main,...account]
+  all.forEach(check)
+  return all
+}
+
+function singleBoard(tree:NativeNode[],b:Binding):NativeNode[] {
   const { bar, other, scope } = roots(tree, b.scope)
   requireSafe(bar.id === b.bar && other.id === b.other, '书签根目录已改变，已暂停。')
   const store = other.children.find(n => n.id === b.store)
@@ -122,6 +145,15 @@ function siblingsOf(board: NativeNode[], id: string): NativeNode[] | undefined {
 }
 
 export function switchPlan(board: NativeNode[], b: Binding, targetId: string): Plan {
+  if (b.peer && !b.accountOffline) {
+    const main=b.active===targetId?{steps:[],binding:b}:singleSwitch(board,b,targetId)
+    const account=b.peer.active===targetId?{steps:[],binding:b.peer}:singleSwitch(board,b.peer,targetId)
+    return {steps:[...main.steps,...account.steps],binding:{...main.binding,peer:account.binding}}
+  }
+  return singleSwitch(board,b,targetId)
+}
+
+function singleSwitch(board:NativeNode[], b:Binding, targetId:string):Plan {
   const source = b.spaces.find(s => s.id === b.active)
   const target = b.spaces.find(s => s.id === targetId)
   requireSafe(source && target && source !== target, '请选择其他已绑定空间。')
@@ -173,7 +205,7 @@ export interface ResumeContext {
   read(): Promise<NativeNode[]>
   api: BookmarksApi
   persist(progress: Progress): Promise<void>
-  commit(binding: Binding): Promise<void>
+  commit(binding: Binding, board:NativeNode[]): Promise<void>
 }
 
 // Intent is durable before the browser call. Accept an exact prefix or one
@@ -183,6 +215,29 @@ export async function resume(job: Job & Progress, { read, api, persist, commit }
     job.created && typeof job.created === 'object', '恢复进度无效，已暂停。')
   requireSafe(job.type !== 'switch' || job.steps.every(s => s.kind === 'move'), '切换任务仅支持移动。')
   const expected = structuredClone(job.before)
+  // Check persisted plans too: a corrupt or stale journal must never direct
+  // Chrome to move between the device and a Google account.
+  const owner = new Map<string, Scope>()
+  if (job.binding.peer) {
+    const cut=job.binding.spaces.length+2
+    requireSafe(expected.length===cut*(job.binding.accountOffline?1:2),'事务的书签来源数量已改变。')
+    function mark(n:NativeNode,scope:Scope){
+      requireSafe(!owner.has(n.id),'事务中出现重复的书签 ID。')
+      owner.set(n.id,scope)
+      n.children?.forEach(c=>mark(c,scope))
+    }
+    expected.forEach((n,i)=>mark(n,i<cut?'local':'account'))
+    for(const step of job.steps){
+      if(step.kind==='create'){
+        const scope=owner.get(step.parent)
+        requireSafe(scope && !owner.has(step.id),'新增节点的书签来源无效。')
+        owner.set(step.id,scope)
+      } else {
+        requireSafe(owner.has(step.id) && (step.kind==='edit' || owner.get(step.id)===owner.get(step.parent)),
+          '禁止跨本机和账户目录移动书签。')
+      }
+    }
+  }
   const actualId = (id: string): string => Object.hasOwn(job.created, id) ? (job.created[id] ?? id) : id
   const materialize = (step: Step): Step => step.kind === 'edit'
     ? { ...step, id: actualId(step.id) }
@@ -212,6 +267,8 @@ export async function resume(job: Job & Progress, { read, api, persist, commit }
   }
   requireSafe(equal(await read(), expected), changed)
   const binding = structuredClone(job.binding)
-  for (const link of binding.links) link.native = actualId(link.native)
-  await commit(binding)
+  for (const source of binding.peer && !binding.accountOffline ? [binding,binding.peer] : [binding]) {
+    for (const link of source.links) link.native = actualId(link.native)
+  }
+  await commit(binding,expected)
 }

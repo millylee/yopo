@@ -86,11 +86,38 @@ export interface LocalPlan {
   managedCount: number
 }
 
+export interface SourcePreview {
+  scope: Scope
+  bar: NativeNode[]
+  barId: string
+  otherId: string
+}
+
+export interface SourceSnapshot {
+  clientId: string
+  at: number
+  local: NativeNode[]
+  account: NativeNode[]
+}
+
+export interface JoinJob {
+  initial: InitialBinding[]
+  old?: Binding
+  before: NativeNode[]
+  other: NativeNode[]
+  names: string[]
+  revision: number
+  created: string[]
+}
+
 // Keep the storage shape stable across background worker restarts and upgrades.
 // The job and its progress live in separate keys to avoid rewriting the snapshot
 // after every move. Both are written together when an operation is started.
 export interface StorageState {
   binding?: Binding
+  sourceSnapshot?: SourceSnapshot
+  unifiedBackup?: { at: number; initial: InitialBinding[]; before: NativeNode[]; old?: Binding }
+  joinJob?: JoinJob | null
   fixedBackup?: FixedBackup
   migrationPreview?: LocalPlan | null
   migrationBackup?: LocalPlan
@@ -102,6 +129,10 @@ export interface StorageState {
     bar: NativeNode[]
     barId: string
     otherId: string
+    sources?: SourcePreview[]
+    protectedIds?: string[]
+    joining?: Binding
+    revision?: number
   } | null
   initialBackup?: { at: number; bar: NativeNode; binding: InitialBinding }
   switchBackup?: Backup

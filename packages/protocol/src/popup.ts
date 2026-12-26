@@ -7,7 +7,9 @@ export interface Preview {
   choices: { scope: Scope; count: number }[]
   spaces: Space[]
   total: number
-  items: { id: string; title: string; allowed: boolean }[]
+  items: { id: string; title: string; allowed: boolean; scope?: Scope; protected?: boolean }[]
+  joining?: boolean
+  active?: string
 }
 
 export interface BindOptions {
@@ -45,6 +47,9 @@ export interface Status {
   count?: number;
   fixedCount?: number;
   scopeIssue?: ScopeIssue;
+  unified?: boolean;
+  accountOffline?: boolean;
+  additionalSource?: Scope;
   pending: number;
   lastSync?: number | null;
   problem?: string | null;
@@ -61,6 +66,7 @@ export type PopupRequest =
   | { cmd: 'status' }
   | { cmd: 'open' }
   | { cmd: 'preview'; scope?: Scope }
+  | { cmd: 'previewAdditional' }
   | BindRequest
   | { cmd: 'attach'; id: string }
   | { cmd: 'switch'; id: string }
