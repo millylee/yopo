@@ -52,7 +52,7 @@ export interface BookmarksApi {
   get?(ids: [string, ...string[]]): Promise<(NativeNode & { index?: number })[]>
   move(id: string, destination: { parentId: string; index?: number }): Promise<unknown>
   update(id: string, fields: NativeFields): Promise<unknown>
-  create(fields: NativeFields & { parentId: string }): Promise<{ id: string }>
+  create(fields: NativeFields & { parentId: string; index?: number }): Promise<{ id: string }>
 }
 
 export interface SyncOptions {
@@ -174,6 +174,10 @@ export interface MisplacedIndex {
 }
 
 export interface StorageState {
+  restoreJob?: import('./recovery.ts').RecoveryPlan | null
+  restorePreview?: import('./recovery.ts').RecoveryPlan | null
+  restoreProgress?: { created: string[]; inFlight: boolean } | null
+  restoreBackup?: { binding?: Binding; before: NativeNode[]; at: number }
   misplacedIndex?: MisplacedIndex
   nativeReviewBackup?: Backup
   transferVersion?: number

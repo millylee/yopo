@@ -1,0 +1,130 @@
+:root {
+  color-scheme: light dark;
+  --ink: #28213f;
+  --muted: #67617a;
+  --bg: #f7f6fb;
+  --paper: #fff;
+  --line: #e6e3ef;
+  --accent: #6544d4;
+  --warn: #903e1e;
+  --soft: #eee9ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f7f5ff;
+    --muted: #bcb6ce;
+    --bg: #1c1a25;
+    --paper: #272435;
+    --line: #433d52;
+    --accent: #c4b3ff;
+    --warn: #ffcba9;
+    --soft: #382c55;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font:
+    15px/1.65 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+main {
+  width: min(750px, 92%);
+  margin: 28px auto 56px;
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header img {
+  display: block;
+}
+h1 {
+  margin: 34px 0 5px;
+  font-size: 25px;
+}
+h2 {
+  margin: 0;
+  font-size: 18px;
+}
+p {
+  margin: 7px 0 14px;
+  color: var(--muted);
+}
+section,
+#notice,
+#error {
+  padding: clamp(16px, 4vw, 24px);
+  margin: 16px 0;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+button,
+input::file-selector-button {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font: inherit;
+  color: var(--accent);
+  background: var(--paper);
+}
+button.primary {
+  background: #6745d4;
+  color: #fff;
+  border: none;
+  margin-top: 13px;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+button:enabled:hover {
+  border-color: var(--accent);
+}
+label {
+  display: block;
+  margin: 8px 0;
+}
+input {
+  max-width: 100%;
+  accent-color: #6745d4;
+}
+input[type='checkbox'] {
+  margin-right: 8px;
+}
+#notice {
+  color: var(--accent);
+  background: var(--soft);
+}
+.warning,
+.warning p {
+  color: var(--warn);
+}
+ul {
+  list-style: none;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 0 15px;
+  max-height: 290px;
+  overflow: auto;
+}
+li {
+  padding: 9px 0;
+}
+li + li {
+  border-top: 1px solid var(--line);
+}
+small {
+  display: block;
+  color: var(--muted);
+}

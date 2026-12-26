@@ -66,7 +66,7 @@ async function exportBackup() {
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
     'migrationBackup', 'migrationJob', 'fixedBackup', 'transferBackup', 'transferJob',
     'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot', 'privateIndex',
-    'nativeInput', 'nativeReviewBackup', 'misplacedIndex',
+    'nativeInput', 'nativeReviewBackup', 'misplacedIndex', 'restoreJob', 'restoreProgress', 'restoreBackup',
   ]);
   const link = document.createElement('a');
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -193,6 +193,13 @@ function App() {
             ? <LocalMigration key={migration.token} preview={migration} send={send} onExport={onExport} />
             : <Manage state={screen.state} send={send} migrated={migrated} onExport={onExport} onManage={onManage} />)}
         </div>
+        <footer className="utilities" inert={pending !== null}>
+          <Button className="text" id="open-restore" onClick={() =>
+            browser.tabs.create({url:new URL('/restore.html',browser.runtime.getURL('/')).href})
+              .catch(e=>setProblem(errorText(e)))}>恢复与迁移</Button>
+          <Button className="text" id="options" onClick={() =>
+            browser.runtime.openOptionsPage().catch(e=>setProblem(errorText(e)))}>设置</Button>
+        </footer>
       </main>
     </>
   );

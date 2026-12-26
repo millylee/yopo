@@ -98,3 +98,37 @@ export type PopupRequest =
 
 export type PopupResult = Status | Preview | MigrationPreview | {hostVersion: string} | Record<string, never>;
 export type PopupResponse = { result: PopupResult } | { error: string };
+
+export interface ProfileState {
+  kind: 'profile'
+  extensionId: string
+  bound: boolean
+  paused: boolean
+  pending: boolean
+  resume?: { done: number; total: number }
+  restored?: number
+  migrated?: boolean
+}
+
+export interface RecoveryPreview {
+  kind: 'recovery'
+  token: string
+  mode: 'recover' | 'migrate'
+  sourceId: string
+  scope: Scope
+  dual: boolean
+  active: string
+  counts: { folders: number; bookmarks: number; matched: number; retained: number }
+  additions: { title: string; path: string; folder: boolean }[]
+  conflicts: string[]
+}
+
+export type RecoveryRequest =
+  | {cmd: 'recoveryStatus'}
+  | {cmd: 'recoveryExport'}
+  | {cmd: 'recoveryPreview'; text: string}
+  | {cmd: 'recoveryApply'; token: string; confirmed: true; previousDisabled?: boolean}
+  | {cmd: 'recoveryResume'; confirmed: true}
+
+export type RecoveryResult = ProfileState | RecoveryPreview | {kind:'export'; text:string}
+export type RecoveryResponse = {result:RecoveryResult} | {error:string}

@@ -491,6 +491,7 @@ export class Bridge {
   }
 
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
+    requireSafe(!(await this.storage.get('restoreJob')).restoreJob, '有未完成的书签恢复，请先打开「恢复与迁移」继续。')
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
     const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob'])

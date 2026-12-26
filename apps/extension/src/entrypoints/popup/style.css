@@ -145,6 +145,7 @@ select:disabled { opacity: 1; cursor: default; }
 .actions { position: sticky; bottom: 0; background: var(--bg); padding: 7px 0 13px; margin-bottom: -13px; }
 #setup:has(.notice) #entries { max-height: 80px; }
 #count { text-align: right; font-variant-numeric: tabular-nums; }
+.utilities { display: flex; justify-content: center; gap: 18px; border-top: 1px solid var(--line); padding: 6px 0 10px; }
 #host-check { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 9px; color: var(--muted); font-size: 12px; }
 #host-check button { padding: 2px; min-height: 28px; font-size: 12px; width: auto; }
 #scope-warning h2 { margin-bottom: 5px; }

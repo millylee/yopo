@@ -1,6 +1,6 @@
 import { defineBackground } from 'wxt/utils/define-background'
 import { browser } from 'wxt/browser'
-import { Bridge, NativeDragPending } from '@yopo/bookmark-core'
+import { Bridge, NativeDragPending, ProfileRecovery } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
@@ -10,6 +10,7 @@ import {
   type ManagerRequest,
   type PopupRequest,
   type PopupResult,
+  type RecoveryRequest,
   type Status,
 } from '@yopo/protocol'
 
@@ -92,8 +93,11 @@ export default defineBackground(() => {
     beforeCapture: (tree, binding) => events.beforeCapture(tree, binding),
   })
   const watcher = nativeWatcher(() => schedule())
+  const recovery = new ProfileRecovery(tracked.api, storage, { request: bridge.native, state: bridge.state }, browser.runtime.id)
   async function status() {
     await events.ready
+    if ((await storage.get('restoreJob')).restoreJob)
+      return { ...(await readStatus(undefined)), problem: '有未完成的书签恢复，请打开「恢复与迁移」继续。' }
     if (events.importNotice) return { ...(await readStatus(undefined)), problem: events.importNotice }
     const issue = await bridge.checkSource()
     if (issue) {
@@ -141,6 +145,7 @@ export default defineBackground(() => {
         await badge('Ⅱ')
         return await status()
       }
+      if ((await storage.get('restoreJob')).restoreJob) return await status()
       await events.begin(
         message.cmd === 'event'
           ? 'auto'
@@ -255,14 +260,25 @@ export default defineBackground(() => {
     await watcher.start()
     return result
   }
-  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest, sender, respond) => {
+  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest, sender, respond) => {
     if (sender.id !== browser.runtime.id) return false
     const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
-    if (!fromManager && sender.url !== browser.runtime.getURL('/popup.html')) return false
+    const fromRestore = sender.url === new URL('/restore.html', browser.runtime.getURL('/')).href
+    if (!fromManager && !fromRestore && sender.url !== browser.runtime.getURL('/popup.html')) return false
     const action = async () => {
-      if (message.cmd === 'manager' || message.cmd === 'planMove' || message.cmd === 'applyMove') {
+      if (message.cmd === 'recoveryStatus' || message.cmd === 'recoveryExport' ||
+          message.cmd === 'recoveryPreview' || message.cmd === 'recoveryApply' || message.cmd === 'recoveryResume') {
+        if (!fromRestore) throw new Error('请求来源无效。')
+        if (message.cmd !== 'recoveryStatus') await events.begin('command')
+        const result = await recovery.run(message)
+        if (message.cmd === 'recoveryApply' || message.cmd === 'recoveryResume') {
+          watcher.stop()
+          await badge('Ⅱ')
+        }
+        return result
+      } else if (message.cmd === 'manager' || message.cmd === 'planMove' || message.cmd === 'applyMove') {
         if (fromManager) return manage(message)
-      } else if (!fromManager) return run(message)
+      } else if (!fromManager && !fromRestore) return run(message)
       throw new Error('请求来源无效。')
     }
     enqueue(action).then(
