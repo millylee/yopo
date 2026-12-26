@@ -40,7 +40,8 @@ export async function verifyBuild(target) {
     assert.equal(manifest.background.service_worker,undefined)
   }
   const assets = new Set()
-  const pages = ['popup.html','manage.html','restore.html']
+  assert.equal(manifest.options_ui.page,'options.html')
+  const pages = ['popup.html','manage.html','restore.html','options.html','dashboard.html']
   for (const page of pages) {
     const html = await readFile(join(path,page),'utf8')
     const links = [...html.matchAll(/(?:src|href)="\/((?:chunks|assets)\/[\w.-]+)"/g)].map(m=>m[1])

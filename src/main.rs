@@ -6,6 +6,8 @@ mod remote;
 mod server;
 mod store;
 mod sync;
+#[cfg(windows)]
+mod tray;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::Connection;
@@ -85,6 +87,8 @@ async fn serve(dir: &Path) -> Result<()> {
     fs::rename(tmp, dir.join("session.json"))?;
     let _ = fs::remove_file(dir.join("stopped"));
     println!("Yopo  {}  [{}]", app.session.url(), dir.display());
+    #[cfg(windows)]
+    let _tray = tray::start(&app);
     let result = server::serve(listener, app).await;
     fs::write(dir.join("stopped"), b"")?;
     let _ = fs::remove_file(dir.join("session.json"));

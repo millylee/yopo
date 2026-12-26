@@ -10,6 +10,7 @@ __pycache__/
 **/web-ext-artifacts/
 # Stable unpacked Chrome entry point; restored by pnpm build, no bundled JS in Git.
 /apps/extension/manifest.json
+/apps/extension/manifest.json.previous
 /apps/extension/popup.html
 /apps/extension/manage.html
 /apps/extension/restore.html

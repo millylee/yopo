@@ -65,11 +65,14 @@ Name: "chrome"; Description: "Google Chrome{code:Detected|Google\Chrome\Applicat
 Name: "edge"; Description: "Microsoft Edge{code:Detected|Microsoft\Edge\Application\msedge.exe}"; GroupDescription: "注册浏览器连接"; Flags: unchecked
 Name: "firefox"; Description: "Mozilla Firefox（临时扩展）{code:Detected|Mozilla Firefox\firefox.exe}"; GroupDescription: "注册浏览器连接"; Flags: unchecked
 Name: "desktop"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"; Flags: unchecked
+Name: "newtab"; Description: "使用 Yopo 离线导航作为浏览器新标签页（需重新加载扩展）"; GroupDescription: "新标签页"; Flags: unchecked
 
 [Dirs]
 Name: "{app}\native-hosts"
 
 [Files]
+Source: "{#SourceRoot}\extension-newtab.json"; Flags: dontcopy
+Source: "{#SourceRoot}\firefox-mv3-newtab.json"; Flags: dontcopy
 Source: "{#SourceRoot}\yopo.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceRoot}\apps\extension\*"; DestDir: "{app}\apps\extension"; Flags: ignoreversion recursesubdirs
@@ -263,6 +266,13 @@ procedure RegisterHosts;
 var
   I: Integer;
 begin
+  if WizardIsTaskSelected('newtab') then begin
+    ExtractTemporaryFile('extension-newtab.json');
+    ExtractTemporaryFile('firefox-mv3-newtab.json');
+    if not CopyFile(ExpandConstant('{tmp}\extension-newtab.json'), ExpandConstant('{app}\apps\extension\manifest.json'), False) or
+       not CopyFile(ExpandConstant('{tmp}\firefox-mv3-newtab.json'), ExpandConstant('{app}\apps\firefox-mv3\manifest.json'), False) then
+      RaiseException('无法设置新标签页，请先核对扩展是否在使用中。');
+  end;
   for I := 0 to 2 do begin
     if WizardIsTaskSelected(Lowercase(Hosts[I].Browser)) and not Owned(Hosts[I]) then begin
       Added[I] := RegisterHost(Hosts[I]);

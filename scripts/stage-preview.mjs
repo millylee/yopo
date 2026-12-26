@@ -46,6 +46,10 @@ for (const [target, folder] of [['chrome-mv3', 'extension'], ['firefox-mv3', 'fi
       await writeFile(to, JSON.stringify(manifest))
     } else await copyFile(join(path, name), to)
   }
+  const staged=JSON.parse(await readFile(join(root,'apps',folder,'manifest.json'),'utf8'))
+  await writeFile(join(root,folder+'-newtab.json'), JSON.stringify({
+    ...staged,chrome_url_overrides:{newtab:'dashboard.html'},
+  }))
 }
 await copyFile(exe, join(root, 'yopo.exe'))
 await copyFile(new URL('../assets/brand/yopo.ico', import.meta.url), join(root, 'yopo.ico'))

@@ -24,7 +24,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($stage,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        $items = @($exe, 'docs/operations.md', 'scripts/register-host.ps1')
+        $items = @($exe, 'docs/operations.md', 'scripts/register-host.ps1', 'scripts/set-newtab.ps1')
         # Keep the previous unpacked Chrome location. Never package the source
         # directory: it also holds pnpm links, tests, and development artifacts.
         foreach ($target in 'chrome-mv3','firefox-mv3','firefox-mv2','chrome-mv2') {

@@ -1,13 +1,15 @@
 import { browser } from 'wxt/browser'
 
-export const locales = ['zh-CN','zh-TW','en'] as const
-export type Locale = typeof locales[number]
+export const locales = ['zh-CN', 'zh-TW', 'en'] as const
+export type Locale = (typeof locales)[number]
 export function asLocale(value: unknown): Locale {
   return value === 'zh-TW' || value === 'en' ? value : 'zh-CN'
 }
 let locale: Locale = 'zh-CN'
 
-export function currentLocale(): Locale { return locale }
+export function currentLocale(): Locale {
+  return locale
+}
 
 export function t(zh: string, tw: string, en: string): string {
   return locale === 'en' ? en : locale === 'zh-TW' ? tw : zh
