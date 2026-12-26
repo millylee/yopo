@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { BrandLogo, Button } from '@yopo/ui';
-import type { MigrationPreview, PopupRequest, PopupResponse, PopupResult, Preview, Status } from '@yopo/protocol';
+import type { MigrationPreview, PopupRequest, PopupResponse, PopupResult, Preview, QuickOptions, Status } from '@yopo/protocol';
 import { LocalMigration, Manage, Setup, Welcome } from './views';
+import { Quick } from './Quick';
+import { initializeLocale, t } from '../../i18n';
 import './style.css';
 
 type Screen =
   | { kind: 'welcome' }
   | { kind: 'setup'; preview: Preview }
+  | { kind: 'quick'; options: QuickOptions; url: string; title: string }
   | { kind: 'manage'; state: Status };
 
 async function readStatus(): Promise<PopupResponse | undefined> {
@@ -85,6 +88,7 @@ function App() {
   const [pending, setPending] = useState<PopupRequest['cmd'] | null>('status');
   const [problem, setProblem] = useState('');
   const [hostVersion, setHostVersion] = useState('');
+  const [saved,setSaved]=useState(false)
   const inFlight = useRef(false);
 
   const send = useCallback(async (message: PopupRequest) => {
@@ -92,11 +96,19 @@ function App() {
     inFlight.current = true;
     setPending(message.cmd);
     setProblem('');
+    setSaved(false)
     if (message.cmd === 'checkHost') setHostVersion('');
     // Never reuse approval after a cancelled, failed or interrupted migration.
     if (message.cmd === 'status' || message.cmd === 'migrateLocal') setMigration(null);
     try {
+      const tab = message.cmd==='quickPreview'
+        ? (await browser.tabs.query({active:true,currentWindow:true}).catch(()=>[]))[0] : undefined
       const data = await request(message);
+      if (message.cmd==='quickPreview' && 'kind' in data && data.kind==='quick'){
+        const url=tab?.url && /^https?:\/\//i.test(tab.url)?tab.url:''
+        setScreen({kind:'quick',options:data,url,title:url?tab?.title??'':''})
+        return
+      }
       if (message.cmd === 'checkHost') {
         if (!('hostVersion' in data) || !data.hostVersion) throw new Error('本机程序未返回版本号。');
         setHostVersion(data.hostVersion);
@@ -113,6 +125,7 @@ function App() {
         setScreen({ kind: 'setup', preview: data });
       } else {
         setScreen(statusScreen(data));
+        if(message.cmd==='quickSave' && isStatus(data) && !data.paused && !data.job) setSaved(true)
         setMigrated(message.cmd === 'migrateLocal');
       }
     } catch (error) {
@@ -176,6 +189,7 @@ function App() {
       </header>
       <main>
         <div id="error" role="alert" hidden={!error}>{error}</div>
+        {saved && <p id="quick-saved" role="status">{t('收藏成功。','已加入書籤。','Bookmark saved.')}</p>}
         <div id="loading" role="status" hidden={pending === null}>
           {pending === 'status' ? '读取中…' : pending === 'checkHost' ? '正在检测本机连接…' :
             pending === 'previewLocal' ? '正在核对本机书签和备份…' :
@@ -189,6 +203,7 @@ function App() {
           {screen.kind === 'setup' && (
             <Setup key={screen.preview.token} preview={screen.preview} send={send} />
           )}
+          {screen.kind==='quick'&&<Quick {...screen} send={send}/>}
           {screen.kind === 'manage' && (migration && screen.state.scopeIssue?.canMigrate
             ? <LocalMigration key={migration.token} preview={migration} send={send} onExport={onExport} />
             : <Manage state={screen.state} send={send} migrated={migrated} onExport={onExport} onManage={onManage} />)}
@@ -205,4 +220,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+initializeLocale().then(()=>createRoot(document.getElementById('root')!).render(<App />));

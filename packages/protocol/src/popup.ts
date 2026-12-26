@@ -79,7 +79,26 @@ export interface BindRequest extends BindOptions {
   cmd: 'bind';
 }
 
+export interface QuickOptions {
+  kind: 'quick'
+  stamp: string
+  spaces: Space[]
+  active: string
+  folders: { id: string; spaceId: string; path: string }[]
+}
+
+export interface QuickSave {
+  cmd: 'quickSave'
+  stamp: string
+  title: string
+  url: string
+  spaceId: string
+  parentId: string | null
+}
+
 export type PopupRequest =
+  | { cmd: 'quickPreview' }
+  | QuickSave
   | { cmd: 'resolveNative'; token: string; choice: 'apply' | 'keep'; confirmed: true; destination?: string }
   | { cmd: 'checkHost' }
   | { cmd: 'status' }
@@ -96,7 +115,7 @@ export type PopupRequest =
   | { cmd: 'migrateLocal'; token: string; confirmed: true }
   | { cmd: 'resume' };
 
-export type PopupResult = Status | Preview | MigrationPreview | {hostVersion: string} | Record<string, never>;
+export type PopupResult = Status | QuickOptions | Preview | MigrationPreview | {hostVersion: string} | Record<string, never>;
 export type PopupResponse = { result: PopupResult } | { error: string };
 
 export interface ProfileState {

@@ -267,7 +267,7 @@ export async function reconnectCandidate(tree: NativeNode[], state: StorageState
           n.children &&
           n.syncing === true &&
           !n.unmodifiable &&
-          n.title === (index === 0 ? '本机存档' : old.spaces[index - 1]?.name),
+          n.title === (index === 0 ? previous.account.at(-1)?.title : previous.account[index]?.title),
       ),
   )
   const store = matches[0]

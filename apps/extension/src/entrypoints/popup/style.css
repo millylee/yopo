@@ -184,3 +184,9 @@ select:disabled { opacity: 1; cursor: default; }
 .migration-counts div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .migration-counts dt { color: var(--muted); }
 .migration-counts dd { font-variant-numeric: tabular-nums; margin: 0; text-align: right; }
+
+#quick { width:100%; margin-bottom:10px; color:var(--accent); }
+#quick-form label { display:block; font-size:13px; font-weight:600; }
+#quick-form input { display:block; width:100%; padding:8px; margin:4px 0 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; font:inherit; font-weight:400; }
+#quick-saved { color:var(--accent); }
+.space-color { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; }

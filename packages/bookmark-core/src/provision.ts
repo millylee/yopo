@@ -69,7 +69,7 @@ export async function previewSources(
   )
   const remote = await client.state()
   const spaces = (old?.spaces ?? remote.spaces)
-    .filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE)
+    .filter((s) => (old || !s.archived) && (!hasPublicSpace(remote) || s.id !== PUBLIC_SPACE))
     .map(({ id, name }) => ({ id, name }))
   const oldBoard = old && boardFrom(tree, old)
   const seen = oldBoard && old ? managedRoots(oldBoard, old) : []
@@ -151,6 +151,7 @@ export async function startJoin(
   requireSafe(
     p.revision === remote.revision &&
       p.spaces.some((s) => s.id === opts.active) &&
+      remote.spaces.some((s) => s.id === opts.active && !s.archived) &&
       p.spaces.every((s) => remote.spaces.some((r) => r.id === s.id)) &&
       (!p.joining || p.joining.active === opts.active),
     '书签或空间已改变，请重新预览。',

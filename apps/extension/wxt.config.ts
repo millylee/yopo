@@ -12,9 +12,15 @@ export default defineConfig({
   imports: explicitImports,
   modules: ['@wxt-dev/module-react'],
   manifest: ({ browser, manifestVersion }) => ({
-    name: 'Yopo · 书签空间',
-    description: '切换原生书签栏中的工作与家庭空间，连接 Yopo 本地导航服务。',
-    permissions: ['bookmarks', 'storage', 'unlimitedStorage', 'alarms', 'nativeMessaging'],
+    default_locale: 'zh_CN',
+    name: '__MSG_extensionName__',
+    description: '__MSG_description__',
+    permissions: ['activeTab', 'bookmarks', 'storage', 'unlimitedStorage', 'alarms', 'nativeMessaging'],
+    commands: {
+      [manifestVersion === 2 ? '_execute_browser_action' : '_execute_action']: {
+        suggested_key: { default: 'Alt+Shift+Y' },
+      },
+    },
     icons,
     ...(browser === 'firefox' ? {
       browser_specific_settings: {
@@ -25,7 +31,7 @@ export default defineConfig({
         },
       },
     } : { minimum_chrome_version: '134' }),
-    [manifestVersion === 2 ? 'browser_action' : 'action']: { default_title: 'Yopo 书签空间' },
+    [manifestVersion === 2 ? 'browser_action' : 'action']: { default_title: '__MSG_extensionName__' },
   }),
   // Only legacy Chromium needs callback-to-Promise translation.
   vite: ({ manifestVersion, browser }) => ({

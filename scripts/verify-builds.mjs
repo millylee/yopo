@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 
 export const project = fileURLToPath(new URL('../apps/extension/', import.meta.url))
 const {version} = JSON.parse(await readFile(join(project,'package.json'),'utf8'))
-const permissions = ['alarms','bookmarks','nativeMessaging','storage','unlimitedStorage']
+const permissions = ['activeTab','alarms','bookmarks','nativeMessaging','storage','unlimitedStorage']
 
 export async function verifyBuild(target) {
   const [browser, mv] = target.split('-')
@@ -15,6 +15,14 @@ export async function verifyBuild(target) {
   const manifest = JSON.parse(await readFile(join(path,'manifest.json'),'utf8'))
   assert.equal(manifest.version,version)
   assert.equal(manifest.manifest_version,v3 ? 3 : 2)
+  assert.equal(manifest.chrome_url_overrides, undefined, 'New tab takeover must be opt-in')
+  assert.equal(manifest.default_locale,'zh_CN')
+  assert.equal(manifest.commands[v3 ? '_execute_action' : '_execute_browser_action'].suggested_key.default,'Alt+Shift+Y')
+  const messages = ['zh_CN','zh_TW','en'].map(language => `_locales/${language}/messages.json`)
+  for (const file of messages) {
+    const dict=JSON.parse(await readFile(join(path,file),'utf8'))
+    assert(dict.extensionName.message && dict.description.message)
+  }
   assert.deepEqual(manifest.permissions.sort(),permissions)
   assert.equal(manifest[v3 ? 'action':'browser_action'].default_popup,'popup.html')
   assert.equal(manifest[v3 ? 'browser_action':'action'],undefined)
@@ -45,7 +53,7 @@ export async function verifyBuild(target) {
       if (/^[\w.-]+\.(js|css|png|svg)$/.test(file)) assets.add(dir+'/'+file)
     }
   }
-  const files = [...assets, 'icons/yopo.svg', 'icons/yopo-dark.svg',
+  const files = [...assets, ...messages, 'icons/yopo.svg', 'icons/yopo-dark.svg',
     ...[16,32,48,128].map(size=>`icons/${size}.png`), 'background.js', ...pages, 'manifest.json']
   for (const name of files) assert((await readFile(join(path,name))).length>0, name)
   return {path,files}

@@ -203,7 +203,7 @@ export async function reviewContext(
   }
   if (!drag) {
     review.active = b.active
-    review.destinations = b.spaces.map(({ id, name }) => ({ id, name }))
+    review.destinations = b.spaces.filter((s) => !s.archived).map(({ id, name }) => ({ id, name }))
     if (hasPublicSpace(state) && !b.spaces.some((s) => s.id === PUBLIC_SPACE))
       review.destinations.push({ id: PUBLIC_SPACE, name: '公共空间' })
   }
@@ -247,6 +247,16 @@ export function keepPlan(ctx: ReviewContext): Plan {
 export function transferPlan(ctx: ReviewContext, remote: RemoteState, destination?: string): TransferJob {
   const { binding, before, drag } = ctx
   const target = destination ?? binding.active
+  if (!drag)
+    requireSafe(
+      remote.spaces.some((s) => s.id === target && !s.archived),
+      stale,
+    )
+  if (drag)
+    requireSafe(
+      drag.to.every((id) => remote.spaces.some((s) => s.id === id && !s.archived)),
+      '目标空间已归档，请先恢复空间或移回原目录。',
+    )
   requireSafe(drag ? destination === undefined : ctx.review.destinations?.some((s) => s.id === target), stale)
   requireSafe(ctx.review.canApply && hasPublicSpace(remote) && remote.revision === ctx.revision, stale)
   const original = orderedForest(remote.nodes)

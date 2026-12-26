@@ -49,10 +49,13 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
     'joinJob',
     'attachJob',
   ])
+  const ordered = new Map((available ?? []).map((s,i)=>[s.id,i]))
+  const spaces=b?.spaces.filter(s=>s.id===b.active || !s.archived)
+    .sort((a,b)=>(ordered.get(a.id)??Infinity)-(ordered.get(b.id)??Infinity))
   return {
     active: b?.active ?? joinJob?.initial[0]?.active,
     scope: b?.scope ?? 'local',
-    spaces: b?.spaces,
+    spaces,
     scopeIssue,
     publicConflict,
     publicCount:
@@ -63,7 +66,7 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
     fixedCount: (b?.fixed.length ?? 0) + (b?.peer?.fixed.length ?? 0),
     unified: !!b?.peer,
     accountOffline: !!b?.accountOffline,
-    newSpaces: (available ?? []).filter((s) => !b?.spaces.some((p) => p.id === s.id)),
+    newSpaces: (available ?? []).filter((s) => !s.archived && !b?.spaces.some((p) => p.id === s.id)),
     count: (b?.links.length ?? 0) + (b?.peer?.links.length ?? 0),
     pending: (outbox?.length ?? 0) + (transferJob ? 1 : 0),
     lastSync,
@@ -175,6 +178,11 @@ export default defineBackground(() => {
       if ((joinJob || attachJob) && message.cmd !== 'resume') return await status()
       if ((paused && message.cmd !== 'resume') || (message.cmd === 'event' && !binding)) return await status()
       switch (message.cmd) {
+        case 'quickPreview':
+          return await bridge.quickPreview()
+        case 'quickSave':
+          await bridge.quickSave(message)
+          break
         case 'preview':
           return await bridge.preview(message.scope)
         case 'previewAdditional':

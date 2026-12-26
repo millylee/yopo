@@ -1790,3 +1790,67 @@ test('review of a native drag cannot be retargeted, replayed or used after undo'
   assert.equal(h.db.revision,rev)
   assert.equal(await h.bridge.nativeReview(),undefined)
 })
+
+test('quick save to a nested inactive folder and public root is versioned, idempotent and preserves placement',async()=>{
+  const h=await reviewFixture()
+  const before=clone(h.bar)
+  const options=await h.bridge.quickPreview()
+  const target=options.folders.find(n=>n.path==='影音')
+  assert.equal(target.spaceId,'home')
+  const request={cmd:'quickSave',stamp:options.stamp,title:'',spaceId:'home',parentId:target.id,url:'https://example.test/quick'}
+  for(const override of [{spaceId:'work'},{parentId:'unknown'},{url:'javascript:alert(1)'},{stamp:'stale'}]){
+    await assert.rejects(h.bridge.quickSave({...request,...override}))
+  }
+  h.db.failAfterWrite=true
+  await assert.rejects(h.bridge.quickSave(request),/断连/)
+  assert(h.local.transferJob)
+  h.db.failAfterWrite=false
+  await h.boot().sync()
+  assert.deepEqual(h.bar,before)
+  const [saved]=h.db.nodes.filter(n=>n.url===request.url)
+  assert.equal(saved.title,'example.test')
+  assert.equal(saved.parentId,target.id)
+  assert.equal(h.db.nodes.filter(n=>n.url===request.url).length,1)
+  const current=await h.bridge.quickPreview()
+  await assert.rejects(h.bridge.quickSave({...request,stamp:current.stamp}),/重复/)
+  await h.bridge.quickSave({...request,stamp:current.stamp,spaceId:'public',parentId:null,title:'Shared'})
+  await h.bridge.switchTo('home')
+  assert.equal(h.bar.children.filter(n=>n.title==='Shared').length,1)
+  assert.equal(h.bar.children.find(n=>n.title==='影音').children.at(-1).url,request.url)
+  await h.bridge.switchTo('work')
+  assert.equal(h.bar.children.filter(n=>n.title==='Shared').length,1)
+})
+
+test('archived spaces stay mapped in their original directories while labels and display order are refreshed',async()=>{
+  const h=await reviewFixture()
+  const before=clone(h.tree)
+  h.db.spaces=[{id:'home',name:'我的家庭',icon:'H',color:'#ac40ef'}, {id:'work',name:'旧工作',archived:true}, {id:'public',name:'公共空间'}]
+  h.db.revision++
+  await h.bridge.sync()
+  assert.deepEqual(h.tree,before)
+  assert.deepEqual(h.local.available.map(s=>s.id),['home','work'])
+  assert.deepEqual(h.local.binding.spaces.map(s=>s.folder),[h.work,h.home])
+  assert.equal(h.local.binding.spaces[1].name,'我的家庭')
+  assert.equal(h.local.binding.spaces[1].icon,'H')
+  assert.equal(h.local.binding.spaces[1].color,'#ac40ef')
+  assert.deepEqual((await h.bridge.quickPreview()).spaces.map(s=>s.id),['public','home'])
+  await h.bridge.switchTo('home')
+  await assert.rejects(h.bridge.switchTo('work'),/归档/)
+  assert.equal(h.lookup('3').parentId,h.work)
+  h.db.spaces[1].archived=false
+  await h.bridge.switchTo('work')
+  assert.deepEqual(h.tree,before)
+})
+
+test('new connection skips archived spaces, including attempted direct attach',async()=>{
+  const h=upgrade(harness())
+  h.db.spaces[1].archived=true
+  const preview=await h.bridge.preview()
+  assert.deepEqual(preview.spaces.map(s=>s.id),['work'])
+  await h.bridge.bind({token:preview.token,active:'work',selected:['5']})
+  await assert.rejects(h.bridge.attach('home'))
+  assert.equal(h.local.binding.spaces.length,1)
+  h.db.spaces[1].archived=false
+  await h.bridge.attach('home')
+  assert.deepEqual(h.local.binding.spaces.map(s=>s.id),['work','home'])
+})

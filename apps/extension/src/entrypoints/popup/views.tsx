@@ -1,4 +1,5 @@
 import { Button, displayBookmarkUrl, Icon } from '@yopo/ui';
+import { t } from '../../i18n'
 import { useState } from 'react';
 import type { MigrationPreview, PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
@@ -234,7 +235,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
   const [limit, setLimit] = useState(50);
   const { kind, items, folders, bookmarks, token, reason } = review;
   const misplaced = kind === 'misplaced';
-  const [destination, setDestination] = useState(review.active);
+  const [destination, setDestination] = useState(review.destinations?.some(s=>s.id===review.active)?review.active:'');
   const target = review.destinations?.find(s => s.id === destination);
   const targetPath = target && destination !== review.active
     ? target.name + (destination === 'public' ? ' / 书签栏' : ' / 根目录') : undefined;
@@ -243,7 +244,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
   const ready = confirmed && !disabled;
 
   function resolve(choice: 'apply' | 'keep') {
-    if (!ready || !(choice === 'apply' ? review.canApply : canKeep)) return;
+    if (!ready || !(choice === 'apply' ? review.canApply && (!misplaced || destination) : canKeep)) return;
     // A failed reply may follow a successful write. Always ask again on retry.
     setConfirmed(false);
     send({ cmd: 'resolveNative', choice, token, confirmed: true,
@@ -257,6 +258,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
       {misplaced && review.destinations && <select id="native-review-target" aria-label="误存书签的目标空间"
         disabled={disabled || !review.canApply} value={destination}
         onChange={e => { setConfirmed(false); setDestination(e.target.value); }}>
+        {!destination && <option value="">{t('请选择目标空间','請選擇目標空間','Choose destination')}</option>}
         {review.destinations.map(s => <option key={s.id} value={s.id}>
           {s.name}{s.id === review.active ? '（当前空间）' : ''}
         </option>)}
@@ -293,7 +295,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
       <div className="row">
         {misplaced && <Button id="native-review-keep" disabled={!ready || !canKeep}
           onClick={() => resolve('keep')}>留在本机存档</Button>}
-        <Button id="native-review-apply" className="primary" disabled={!ready || !review.canApply}
+        <Button id="native-review-apply" className="primary" disabled={!ready || !review.canApply || (misplaced && !destination)}
           onClick={() => resolve('apply')}>{misplaced ? '加入所选空间' : '确认移动并同步'}</Button>
       </div>
     </section>
@@ -353,6 +355,10 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
           state.publicCount == null ? '公共空间 · 待连接新版服务' : '公共空间 · ' + state.publicCount + ' 项'}</span>
         <Button id="open-manager" disabled={!!review} onClick={onManage}><Icon name="folder" />管理书签</Button>
       </div>
+      <Button id="quick" disabled={blocked || paused || !!(review || job || pending || missing.length || state.accountOffline)}
+        onClick={()=>send({cmd:'quickPreview'})}>＋ {t('收藏当前网页','收藏目前網頁','Save current page')}</Button>
+      {spaces.some(s=>s.id===active&&s.archived)&&
+        <p className="entry-note">{t('当前空间已归档，请切换到其他空间。','目前空間已封存，請切換至其他空間。','The active space was archived. Switch to another space.')}</p>}
       {blocked
         ? <p className="entry-note">请先核对原书签来源，确认目录可用后再整理。</p>
         : paused ? <p className="entry-note">暂停期间可查看书签，继续同步后才能移动。</p>
@@ -365,7 +371,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
             <Button key={s.id} title={s.name} aria-pressed={current}
               disabled={blocked || current || paused || Boolean(job || review) || (attach && state.accountOffline)}
               onClick={() => send({ cmd: attach ? 'attach' : 'switch', id: s.id })}>
-              <span>{s.name}</span>
+              <span>{s.color&&/^#[0-9a-f]{6}$/i.test(s.color)&&<i className="space-color" style={{backgroundColor:s.color}}/>}{s.icon&&<bdi>{s.icon} </bdi>}{s.name}</span>
               <b>{attach ? (state.accountOffline ? '等待账户恢复' : '接入 +') : current ? '✓ 使用中' : '切换 →'}</b>
             </Button>
           );

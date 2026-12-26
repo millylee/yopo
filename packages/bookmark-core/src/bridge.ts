@@ -1,5 +1,6 @@
 import { managementContext, prepareMove } from './management.ts'
-import { PUBLIC_SPACE, hasPublicSpace } from '@yopo/protocol'
+import { PUBLIC_SPACE, hasPublicSpace, type QuickSave } from '@yopo/protocol'
+import { quickOptions, quickPlan } from './quick.ts'
 import { createNativeClient, NativeRejection, type NativeClient } from '@yopo/sdk'
 import { attachSpace, finishJoin, previewSources, startJoin } from './provision.ts'
 import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } from './sources.ts'
@@ -251,7 +252,7 @@ export class Bridge {
     requireSafe(!binding.accountOffline, '账户目录暂不可用，请等它恢复后接入新空间。')
     const remote = await this.state()
     requireSafe(!hasPublicSpace(remote) || id !== PUBLIC_SPACE, '公共空间无需单独接入。')
-    const space = remote.spaces.find((s) => s.id === id)
+    const space = remote.spaces.find((s) => s.id === id && (!s.archived || attachJob))
     requireSafe(space && !binding.spaces.some((s) => s.id === id), '空间不存在或已绑定。')
     const next = await attachSpace(this.api, this.storage, binding, space)
     await this.commitBoard(next, boardFrom(await this.api.getTree(), next))
@@ -365,6 +366,26 @@ export class Bridge {
 
   async manager() {
     return (await this.management()).view
+  }
+
+  async quickPreview() {
+    return quickOptions(await this.management())
+  }
+
+  async quickSave(request: QuickSave) {
+    const job = quickPlan(await this.management(), request)
+    const { binding, before } = job
+    await this.backup('switch', binding, before)
+    const tree = await this.api.getTree()
+    requireSafe(equal(before, boardFrom(tree, binding)), '收藏期间书签已改变，请重新核对。')
+    await this.beforeCapture?.(tree, binding)
+    await this.storage.set({
+      transferJob: job,
+      transferBackup: { at: Date.now(), binding, before },
+      movePreview: null,
+    })
+    await this.resumeTransfer(job, true)
+    await this.sync()
   }
 
   async planMove(ids: string[], destination: string, stamp: string) {
@@ -491,7 +512,10 @@ export class Bridge {
   }
 
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
-    requireSafe(!(await this.storage.get('restoreJob')).restoreJob, '有未完成的书签恢复，请先打开「恢复与迁移」继续。')
+    requireSafe(
+      !(await this.storage.get('restoreJob')).restoreJob,
+      '有未完成的书签恢复，请先打开「恢复与迁移」继续。',
+    )
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
     const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob'])
@@ -557,14 +581,18 @@ export class Bridge {
     await this.storage.set({
       transferVersion: remote.transferVersion ?? 0,
       publicConflict: !!remote.publicConflict,
-      available: remote.spaces
-        .filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE)
-        .map(({ id, name }) => ({ id, name })),
+      available: remote.spaces.filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE),
     })
     const offlineAccount = b.accountOffline
       ? (await this.storage.get('sourceSnapshot')).sourceSnapshot?.account
       : undefined
     const plan = projection(board, b, remote, offlineAccount)
+    // Keep physical order and native folder IDs for snapshots and Google
+    // reattachment. The popup independently displays the daemon's sort order.
+    const latest = new Map(remote.spaces.map((s) => [s.id, s]))
+    for (const side of plan.binding.peer ? [plan.binding, plan.binding.peer] : [plan.binding]) {
+      side.spaces = side.spaces.map((s) => ({ ...latest.get(s.id)!, folder: s.folder }))
+    }
     // Account for user edits that raced with the network request.
     requireSafe(equal(board, boardFrom(await this.api.getTree(), b)), '读取期间用户修改了书签，请重试。')
     await this.execute(board, b, plan, 'projection')
@@ -594,6 +622,7 @@ export class Bridge {
     const { binding } = await this.storage.get('binding')
     requireSafe(binding, '请先绑定浏览器。')
     if (binding.active === id) return
+    requireSafe(!binding.spaces.some((s) => s.id === id && s.archived), '空间已归档，请先在导航页恢复。')
     const before = boardFrom(await this.api.getTree(), binding)
     const pending = collect(before, binding)
     requireSafe(

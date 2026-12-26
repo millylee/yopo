@@ -34,7 +34,10 @@ export async function managementContext(raw: NativeNode[], state: StorageState, 
   requireSafe(hasPublicSpace(remote) && shared, '请先升级并重启 Yopo 0.4 或更高版本的本地服务。')
   requireSafe(!b.spaces.some((s) => s.id === PUBLIC_SPACE), '原空间与公共空间 ID 重复，请先核对。')
   const board = boardFrom(raw, b)
-  const spaces = [shared, ...b.spaces.map(({ id, name }) => ({ id, name }))]
+  const spaces = [
+    shared,
+    ...remote.spaces.filter((s) => !s.archived && b.spaces.some((existing) => existing.id === s.id)),
+  ]
   const items: ManagerItem[] = []
   const view: ManagerState = { kind: 'manager', stamp: '', active: b.active, spaces, items }
   const links = [...b.links, ...(b.peer?.links ?? [])]
