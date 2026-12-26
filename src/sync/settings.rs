@@ -88,6 +88,9 @@ pub fn configure(db: &mut Connection, id: Option<&str>, req: &Value) -> Result<(
                 VALUES(1,?,?,?,?,?,?)",params![cfg.kind,endpoint,cfg.username,cfg.bucket,cfg.region,secret])?;
         }
     }
+    // A digest recorded for the previous destination or membership cannot
+    // establish a common ancestor under the new settings.
+    tx.execute("DELETE FROM pending_default_upload", [])?;
     tx.commit()?;
     Ok(())
 }

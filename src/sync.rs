@@ -1,7 +1,7 @@
 //! One shared library or an independent per-space file. Local transactions never span a network await.
 use crate::{App, model::*, remote, store::*};
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 #[cfg(windows)]
@@ -384,6 +384,37 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
     })
 }
 
+// A PUT (or Nutstore MOVE) may commit while its reply is lost. Only an exact
+// read-back proves that this older local state became a common ancestor.
+// Keep every local edit and dirty flag that arrived after sending the bytes.
+fn confirm_upload(app: &App, remote: &Bundle, body: &[u8]) -> Result<()> {
+    let mut conn = app.db()?;
+    let Some(expected) = conn
+        .query_row(
+            "SELECT digest FROM pending_default_upload WHERE id=1",
+            [],
+            |r| r.get::<_, Vec<u8>>(0),
+        )
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM pending_default_upload", [])?;
+    if expected == Sha256::digest(body).as_slice() {
+        let at = now();
+        for (id, snapshot) in &remote.spaces {
+            tx.execute(
+                "UPDATE sync SET base=?,last_sync=? WHERE space_id=? AND kind='inherit'",
+                params![serde_json::to_string(snapshot)?, at, id],
+            )?;
+        }
+        tx.execute("UPDATE default_sync SET last_sync=?", [at])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 async fn exchange(app: &App, target: Option<&str>, req: &Value) -> Result<Conflicts> {
     let (cfg, last) = settings::load(&*app.db()?, target)?;
     let key = target.unwrap_or(settings::LIBRARY_KEY);
@@ -391,10 +422,13 @@ async fn exchange(app: &App, target: Option<&str>, req: &Value) -> Result<Confli
         remote::probe(&cfg, key).await?
     }
     let (etag, remote) = match remote::get(&cfg, key).await? {
-        Some((tag, bytes)) => (
-            Some(tag),
-            Bundle::read(&bytes, target).context("远端格式或空间校验失败，未覆盖")?,
-        ),
+        Some((tag, bytes)) => {
+            let bundle = Bundle::read(&bytes, target).context("远端格式或空间校验失败，未覆盖")?;
+            if target.is_none() {
+                confirm_upload(app, &bundle, &bytes)?;
+            }
+            (Some(tag), bundle)
+        }
         None => {
             ensure!(
                 last.is_none() && req["resolve"].is_null(),
@@ -411,7 +445,20 @@ async fn exchange(app: &App, target: Option<&str>, req: &Value) -> Result<Confli
     };
     let plan = prepare(app, target, req, &remote)?;
     if plan.upload != remote || etag.is_none() {
-        remote::put(&cfg, key, etag.as_deref(), plan.upload.bytes(target)?).await?;
+        let bytes = plan.upload.bytes(target)?;
+        // Never acknowledge a merge whose remote edits were not yet written
+        // to this device. Those require the normal reconciliation path.
+        if target.is_none()
+            && !plan.downloaded
+            && plan.conflicts.is_empty()
+            && req["resolve"].is_null()
+        {
+            app.db()?.execute(
+                "INSERT OR REPLACE INTO pending_default_upload(id,digest) VALUES(1,?)",
+                [Sha256::digest(&bytes).to_vec()],
+            )?;
+        }
+        remote::put(&cfg, key, etag.as_deref(), bytes).await?;
     }
     // No SQLite transactions span a network await. Never overwrite a newer local edit.
     let mut conn = app.db()?;
@@ -447,6 +494,7 @@ async fn exchange(app: &App, target: Option<&str>, req: &Value) -> Result<Confli
         )?;
     }
     if target.is_none() {
+        tx.execute("DELETE FROM pending_default_upload", [])?;
         tx.execute("UPDATE default_sync SET last_sync=?,error=NULL", [at])?;
     }
     tx.commit()?;

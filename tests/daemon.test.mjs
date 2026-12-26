@@ -211,6 +211,7 @@ test('native messaging paginates without exceeding the 1 MiB reply limit',async 
 
 async function mockStorage(t){
   const files=new Map()
+  const dropReply=new Set()
   let version=0
   const srv=createServer(async(req,res)=>{
     const key=req.url,prev=files.get(key)
@@ -226,12 +227,13 @@ async function mockStorage(t){
     if(req.headers['if-none-match']==='*' && prev)return finish(412)
     if(req.method==='DELETE'){files.delete(key);return finish(204)}
     files.set(key,{tag:'"'+(++version)+'"',value})
+    if(dropReply.delete(key)) return req.socket.destroy()
     finish(201)
   })
   srv.listen(0,'127.0.0.1')
   await once(srv,'listening')
   t.after(()=>{srv.closeAllConnections();srv.close()})
-  return {url:'http://127.0.0.1:'+srv.address().port,files}
+  return {url:'http://127.0.0.1:'+srv.address().port,files,dropReply}
 }
 
 for(const kind of ['webdav','s3']){
@@ -441,6 +443,51 @@ test('a concurrent transfer and edit cannot overwrite either version or split th
     assert.equal(files.get(libraryPath('webdav')).tag,tag)
     assert.deepEqual(readLibrary(files).public.nodes.book,{...original,spaceId:'public'})
   })
+
+for(const interveningEdit of [false,true]){
+  test('lost WebDAV PUT response after transfer: '+(interveningEdit?'different remote bytes stay protected':'a verified receipt survives restart'),
+    {skip:process.platform!=='win32'},async t=>{
+      const {url,files,dropReply}=await mockStorage(t)
+      const a=profile(t), config=defaultConfig('webdav',url)
+      const original=bookmark('stable')
+      await a.start()
+      await a.send(batch(change(original)))
+      await a.send(config)
+      await a.send(syncDefault)
+      const step=move(original,'public'), path=libraryPath('webdav')
+      await a.send(transfer((await a.send()).revision,step))
+      dropReply.add(path)
+      const lost=await a.request(syncDefault)
+      assert.equal(lost.ok,false)
+      assert(!dropReply.has(path))
+      assert.deepEqual(readLibrary(files).public.nodes.stable,step.after)
+      await a.stop()
+      if(interveningEdit){
+        const bundle=JSON.parse(files.get(path).value)
+        bundle.spaces.public.nodes.stable.title='other-device'
+        files.set(path,{value:JSON.stringify(bundle),tag:'"intervening"'})
+      }
+      const remote=files.get(path)
+      await a.start()
+      const edited={...step.after,title:'post-transfer edit'}
+      await a.send(batch(change(edited,step.after)))
+      const result=await a.request(syncDefault)
+      assert.deepEqual((await a.send()).nodes,[edited])
+      if(interveningEdit){
+        assert.equal(result.ok,false)
+        assert.match(result.error,/冲突/)
+        assert.deepEqual(files.get(path),remote)
+      }else{
+        assert.equal(result.ok,true,result.error)
+        assert.deepEqual(readLibrary(files).work.nodes,{})
+        assert.deepEqual(readLibrary(files).public.nodes,{stable:edited})
+        assert.equal((await a.send()).defaultSync.dirty,false)
+        const accepted=files.get(path)
+        await a.send(syncDefault)
+        assert.deepEqual(files.get(path),accepted)
+      }
+    })
+}
 
 test('a newly imported parent, retained trash and independent simultaneous moves converge',
   {skip:process.platform!=='win32'},async t=>{

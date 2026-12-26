@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS default_sync(
  username TEXT NOT NULL,bucket TEXT NOT NULL,region TEXT NOT NULL,secret BLOB NOT NULL,
  last_sync INTEGER,error TEXT
 );
+-- At most one shared upload can be in flight. Do not store a second plaintext
+-- copy of the library or any provider credentials in this receipt.
+CREATE TABLE IF NOT EXISTS pending_default_upload(
+ id INTEGER PRIMARY KEY CHECK(id=1),digest BLOB NOT NULL
+);
 INSERT OR IGNORE INTO sync(space_id,kind,endpoint,username,bucket,region,secret)
  SELECT id,'inherit','','','','',X'' FROM spaces;
 CREATE TRIGGER IF NOT EXISTS inherit_sync AFTER INSERT ON spaces
