@@ -1,3 +1,7 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
 *.png binary
+# Vite output is versioned so a standalone Cargo build keeps working.
+apps/web/app.js linguist-generated=true
+apps/web/styles.css linguist-generated=true
+apps/web/index.html linguist-generated=true

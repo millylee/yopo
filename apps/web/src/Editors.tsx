@@ -1,0 +1,120 @@
+import { useMemo, useState } from 'react'
+import type { NodeRecord, Space, WebCommand } from '@yopo/protocol'
+import { Dialog, field } from './common'
+import { apply, bookmarkURL } from './library'
+import { StorageEditor } from './Storage'
+import { useWorkspace, type Editor } from './workspace'
+
+function SpaceEditor({ before }: { before?: Space }) {
+  const { index, data, visit } = useWorkspace()
+  const [generatedId] = useState(() => before?.id ?? crypto.randomUUID())
+  const kind = data.defaultSync.kind
+
+  function prepare(form: FormData) {
+    const name = field(form, 'name')
+    const custom = field(form, 'spaceId')
+    const id = custom || generatedId
+    if (!name) throw new Error('请输入空间名称。')
+    if (!before && index.bySpace.has(id)) throw new Error('此 ID 已存在，请在同步设置中选择对应空间。')
+    const command: WebCommand = { action: 'space', space: { id, name } }
+    // A space recovered by ID must not join a different shared library on creation.
+    if (!before && (custom || form.has('localOnly'))) command.localOnly = true
+    const success = before ? '空间已重命名' : custom ? '已在本机创建，请单独配置存储。' : '空间已创建'
+    return { command, success, after: () => visit('space', id) }
+  }
+  return (
+    <Dialog title={before ? '重命名空间' : '新建空间'} save={before ? '保存' : '创建空间'} prepare={prepare}>
+      <label>空间名称<input required name="name" maxLength={80} placeholder="例如 学习" defaultValue={before?.name} /></label>
+      {before ? <small>空间 ID　{before.id}</small> : (
+        <>
+          <div>
+            <label className="private-option"><input type="checkbox" name="localOnly" />仅在本机保存</label>
+            <small>{kind === 'local' ? '以后配置默认存储时，新空间也会加入同步。' :
+              '默认自动加入 ' + (kind === 'webdav' ? 'WebDAV' : 'S3') + ' 同步。'}勾选后始终排除在默认同步范围外。</small>
+          </div>
+          <details>
+            <summary>连接以前单独配置的空间</summary>
+            <label>空间 ID
+              <input name="spaceId" pattern="[A-Za-z0-9_\-]{1,128}" maxLength={128} placeholder="留空自动生成" />
+            </label>
+            <small>默认存储中的空间会自动出现。若要恢复独立存储，请复制原空间 ID，先仅在本机创建，再单独配置存储。</small>
+          </details>
+        </>
+      )}
+    </Dialog>
+  )
+}
+
+function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
+  const { data, index, visit } = useWorkspace()
+  const { before, type } = editor
+  const folder = type === 'folder'
+  const entity = folder ? '文件夹' : '书签'
+  const title = (before ? '编辑' : folder ? '新建' : '添加') + entity
+  const [id] = useState(() => before?.id ?? crypto.randomUUID())
+  const [spaceId, setSpaceId] = useState(editor.spaceId)
+  const [parent, setParent] = useState(editor.parentId ?? '')
+  const folders = useMemo(() => index.folders(spaceId, before?.id), [index, spaceId, before?.id])
+
+  function prepare(form: FormData) {
+    const parentId = parent || null
+    const text = field(form, 'url')
+    const parsed = folder ? null : bookmarkURL(text)
+    const name = field(form, 'title') || parsed?.hostname
+    if (!name) throw new Error('请输入文件夹名称。')
+    const peers = index.branch(spaceId, parentId)
+    const sort = before?.parentId === parentId ? before.sort : (peers.at(-1)?.sort ?? 0) + 1
+    const after: NodeRecord = {
+      id, spaceId, parentId, type, sort, title: name, deletedAt: null,
+      url: text === before?.url ? text : parsed?.href ?? '',
+    }
+    return {
+      command: apply([{ before: before ?? null, after }]),
+      success: entity + (before ? '已更新' : '已添加'),
+      after: () => { if (!before) visit('space', spaceId, parentId) },
+    }
+  }
+
+  return (
+    <Dialog title={title} save={before ? '保存' : title} prepare={prepare}>
+      {!folder && <label>网址
+        <input name="url" inputMode="url" spellCheck={false} placeholder="https://example.com" defaultValue={before?.url}
+          maxLength={16384} required />
+      </label>}
+      <label>{folder ? '文件夹名称' : '标题'}
+        <input name="title" required={folder} maxLength={4096} defaultValue={before?.title}
+          placeholder={folder ? '例如 开发工具' : '留空使用域名'} />
+      </label>
+      {before ? <p className="hint">所属空间　{index.bySpace.get(spaceId)?.name}</p> : (
+        <label>空间
+          <select name="spaceId" id="target-space" value={spaceId} onChange={e => {
+            setSpaceId(e.target.value)
+            setParent('')
+          }}>
+            {data.spaces.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label>放入
+        <select id="target-folder" name="parentId" value={parent} onChange={e => setParent(e.target.value)}>
+          <option value="">空间根目录</option>
+          {folders.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+      </label>
+    </Dialog>
+  )
+}
+
+export function Editors({ editor }: { editor: Editor }) {
+  switch (editor.kind) {
+    case 'space': return <SpaceEditor before={editor.before} />
+    case 'node': return <NodeEditor editor={editor} />
+    case 'storage': return <StorageEditor space={editor.space} />
+    case 'confirm': return (
+      <Dialog title={editor.title} save={editor.submit} destructive
+        prepare={() => ({ command: editor.command, success: editor.success })}>
+        <p>{editor.message}</p>
+      </Dialog>
+    )
+  }
+}

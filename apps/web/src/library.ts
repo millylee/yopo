@@ -1,0 +1,155 @@
+import type { Change, NodeRecord, Space, SpaceSync, WebCommand, WebState } from '@yopo/protocol'
+
+export type Page = 'all' | 'space' | 'sync' | 'history' | 'trash'
+export type Route = { page: Page; space?: Space; folder?: NodeRecord }
+export type Layout = 'grid' | 'list'
+
+export const formatTime = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
+export const spaceIcon = (id: string) => id === 'home' || id === 'work' ? id : 'space'
+
+export function safeURL(value: string): URL | null {
+  try {
+    const url = new URL(value)
+    if (url.username || url.password) return null
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null
+  } catch {
+    return null
+  }
+}
+
+export function bookmarkURL(text: string) {
+  const scheme = /^[a-z][a-z\d+.-]*:/i.test(text) && !/^[^:/]+:\d+(?:[/?#]|$)/.test(text)
+  const url = text && safeURL(scheme ? text : 'https://' + text)
+  if (!url) throw new Error('请填写有效的 HTTP 或 HTTPS 网址，且不包含登录凭据。')
+  return url
+}
+
+function append<T>(map: Map<string | null, T[]>, id: string | null, item: T) {
+  const siblings = map.get(id)
+  if (siblings) siblings.push(item)
+  else map.set(id, [item])
+}
+
+// Look up nodes by ID only. Equal URLs and identically named folders remain distinct.
+export function buildIndex({ spaces, nodes, sync, defaultSync }: WebState) {
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const bySpace = new Map(spaces.map(s => [s.id, s]))
+  const byParent = new Map<string | null, NodeRecord[]>()
+  const tree = new Map<string, Map<string | null, NodeRecord[]>>()
+  const counts = new Map<string, number>()
+  const trash: NodeRecord[] = []
+  let count = 0
+  for (const n of nodes) {
+    append(byParent, n.parentId, n)
+    if (n.deletedAt !== null) {
+      const parent = n.parentId ? byId.get(n.parentId) : null
+      if (parent?.deletedAt !== n.deletedAt) trash.push(n)
+      continue
+    }
+    if (n.type === 'bookmark') {
+      counts.set(n.spaceId, (counts.get(n.spaceId) ?? 0) + 1)
+      count++
+    }
+    let space = tree.get(n.spaceId)
+    if (!space) {
+      space = new Map()
+      tree.set(n.spaceId, space)
+    }
+    append(space, n.parentId, n)
+  }
+  for (const space of tree.values()) {
+    for (const rows of space.values()) {
+      rows.sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    }
+  }
+  trash.sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+
+  function branch(spaceId: string, parentId: string | null = null) {
+    return tree.get(spaceId)?.get(parentId) ?? []
+  }
+
+  function parents(node: NodeRecord) {
+    const list: NodeRecord[] = []
+    const seen = new Set<string>()
+    let key = node.parentId
+    while (key && !seen.has(key)) {
+      const parent = byId.get(key)
+      if (!parent) break
+      list.push(parent)
+      seen.add(key)
+      key = parent.parentId
+    }
+    return list.reverse()
+  }
+
+  // An item trashed before its parent has its own restoration boundary.
+  function subtree(node: NodeRecord) {
+    const group = [node]
+    for (const current of group) {
+      for (const child of byParent.get(current.id) ?? []) {
+        if (child.deletedAt === node.deletedAt) group.push(child)
+      }
+    }
+    return group
+  }
+
+  function folders(spaceId: string, exclude?: string) {
+    const options: { id: string; label: string }[] = []
+    const stack = branch(spaceId).map(node => ({ node, depth: 0 })).reverse()
+    while (stack.length) {
+      const next = stack.pop()
+      if (!next || next.node.type !== 'folder' || next.node.id === exclude) continue
+      const { node, depth } = next
+      options.push({
+        id: node.id,
+        label: '　'.repeat(Math.min(depth, 12)) + '└ ' + (node.title || '未命名'),
+      })
+      const children = branch(spaceId, node.id)
+      for (let i = children.length - 1; i >= 0; i--) stack.push({ node: children[i], depth: depth + 1 })
+    }
+    return options
+  }
+
+  const configs = new Map(sync.map(c => [c.spaceId, c]))
+  function config(spaceId: string): SpaceSync {
+    return configs.get(spaceId) ?? { ...defaultSync, spaceId, mode: 'inherit', conflict: false }
+  }
+  const inherited = spaces.filter(s => config(s.id).mode === 'inherit')
+  return { bySpace, byId, count, counts, trash, branch, parents, subtree, folders, config, inherited }
+}
+
+export type Index = ReturnType<typeof buildIndex>
+
+export function parseRoute(hash: string, index: Index): Route {
+  const [page, sid, fid] = hash.slice(1).split('/')
+  const space = index.bySpace.get(sid)
+  const folder = index.byId.get(fid)
+  if (page === 'space' && space) {
+    const inSpace = folder?.spaceId === sid && folder.type === 'folder' && folder.deletedAt == null
+    return { page, space, folder: inSpace ? folder : undefined }
+  }
+  if (page === 'sync' || page === 'history' || page === 'trash') return { page }
+  return { page: 'all' }
+}
+
+export function apply(changes: Change[]): WebCommand {
+  return { action: 'apply', clientId: 'web', id: crypto.randomUUID(), changes }
+}
+
+export function reorder(siblings: NodeRecord[], pos: number, offset: -1 | 1): Change[] {
+  const to = pos + offset
+  if (!siblings[pos] || !siblings[to]) return []
+  const ordered = siblings.slice()
+  ordered[pos] = siblings[to]
+  ordered[to] = siblings[pos]
+  // Two clients may have inserted at the same position. Renumber only when a
+  // tie involving the swapped pair would lose the requested order.
+  const low = Math.min(pos, to)
+  const high = low + 1
+  const tied = siblings[low - 1]?.sort === siblings[low].sort ||
+    siblings[low].sort === siblings[high].sort || siblings[high].sort === siblings[high + 1]?.sort
+  return ordered.flatMap((before, i) => {
+    const sort = tied ? i + 1 : siblings[i].sort
+    return before.sort === sort ? [] : [{ before, after: { ...before, sort } }]
+  })
+}
