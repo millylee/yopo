@@ -156,9 +156,15 @@ def exercise(work):
                   const bar=(await chrome.bookmarks.getTree())[0].children.find(n=>n.folderType==='bookmarks-bar')
                   await chrome.bookmarks.create({parentId:bar.id,title:'News',url:'https://example.org/news'})
                 }""")
-                page.wait_for_function("""async () => {
-                    const s=await chrome.storage.local.get(['problem','outbox'])
-                    return Boolean(s.outbox?.some(op=>op.id===window.inboxAccepted) && s.problem)
+                # Wait for the actual queued response before restarting the host.
+                # An async predicate can return a truthy Promise before the
+                # notification is processed. Status waits behind the event in
+                # the worker's serial queue; then check the exact durable ID.
+                page.wait_for_function("() => typeof window.inboxAccepted === 'string'")
+                assert page.evaluate("""async () => {
+                    const {result}=await chrome.runtime.sendMessage({cmd:'status'})
+                    const {outbox}=await chrome.storage.local.get('outbox')
+                    return Boolean(result.problem && outbox?.some(op=>op.id===window.inboxAccepted))
                 }""")
                 assert not (data / "session.json").exists()
                 assert host({"action": "open"})["ok"]
