@@ -18,6 +18,24 @@ export interface BindOptions {
   allowFirefox?: boolean
 }
 
+export interface ScopeIssue {
+  message: string
+  canMigrate: boolean
+  localCount: number
+  fixedCount: number
+}
+
+export interface MigrationPreview {
+  kind: 'localMigration'
+  token: string
+  localCount: number
+  fixedCount: number
+  restoreCount: number
+  managedCount: number
+  spaceCount: number
+  backupAt: number | null
+}
+
 // Native Host requests and the worker's internal queue never pass through the popup.
 export interface Status {
   active?: string;
@@ -25,6 +43,8 @@ export interface Status {
   spaces?: Space[];
   newSpaces: Space[];
   count?: number;
+  fixedCount?: number;
+  scopeIssue?: ScopeIssue;
   pending: number;
   lastSync?: number | null;
   problem?: string | null;
@@ -46,7 +66,9 @@ export type PopupRequest =
   | { cmd: 'switch'; id: string }
   | { cmd: 'sync'; approved?: string[] }
   | { cmd: 'pause' }
+  | { cmd: 'previewLocal' }
+  | { cmd: 'migrateLocal'; token: string; confirmed: true }
   | { cmd: 'resume' };
 
-export type PopupResult = Status | Preview | Record<string, never>;
+export type PopupResult = Status | Preview | MigrationPreview | Record<string, never>;
 export type PopupResponse = { result: PopupResult } | { error: string };

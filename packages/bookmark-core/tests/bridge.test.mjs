@@ -206,6 +206,152 @@ function addAccount(h,only=false){
   return {bar,other}
 }
 
+// The original account and the replacement local roots do not share IDs.
+async function loseAccount({restored=false,managed=false,legacy=false}={}){
+  const h=harness()
+  h.db.nodes=[]
+  const account=addAccount(h,true)
+  account.bar.children[0].children[0].title="User's link"
+  account.bar.children[1].url=account.bar.children[0].children[0].url
+  const {token}=await h.bridge.preview('account')
+  await h.bridge.bind({token,active:'work',selected:managed?['25']:[],allowAccount:true})
+  if(legacy)delete h.local.fixedBackup
+  h.bar.children=restored ? [
+    folder('31','账户目录',[{...link('32','User&#x27;s link'),url:account.bar.children[0].children[0].url,parentId:'31'}]),
+    {...link('33','账户链接'),url:account.bar.children[1].url},
+  ]:[]
+  for(const n of h.bar.children)n.parentId=h.bar.id
+  h.other.children=[]
+  h.tree[0].children=[h.bar,h.other]
+  h.calls.length=0; h.db.applied.length=0; h.db.wire.length=0
+  return {...h,account}
+}
+
+test('account loss pauses before processing events, and restored HTML is relinked without uploads',async()=>{
+  const h=await loseAccount({restored:true,legacy:true})
+  const old=clone(h.local.binding), before=clone(h.bar),backup=clone(h.local.initialBackup)
+  await assert.rejects(h.bridge.sync({wake:false}),/账户/)
+  assert.equal(h.local.paused,true)
+  assert.equal((await h.boot().checkSource()).canMigrate,true)
+  const plan=await h.boot().localMigration.preview()
+  assert.equal(plan.fixedCount,2)
+  assert.equal(plan.restoreCount,0)
+  for(const args of [[plan.token,false],['wrong',true],[plan.token,'true']])
+    await assert.rejects(h.bridge.localMigration.confirm(...args))
+  assert.deepEqual(h.calls,[])
+  await h.boot().localMigration.confirm(plan.token,true)
+  assert.deepEqual(h.calls,Array(4).fill('create'))
+  assert.deepEqual(h.local.initialBackup,backup)
+  assert.deepEqual(h.local.migrationBackup.old,old)
+  assert.equal(h.local.binding.clientId,old.clientId)
+  assert.equal(h.local.binding.scope,'local')
+  assert.deepEqual(h.local.binding.fixed,['31','33'])
+  assert.equal(h.local.paused,true)
+  await assert.rejects(h.bridge.localMigration.confirm(plan.token,true))
+  await h.boot().sync()
+  await h.bridge.switchTo('home')
+  await h.bridge.switchTo('work')
+  assert.deepEqual(h.bar,before)
+  assert.deepEqual(h.db.wire,[])
+  assert.deepEqual(h.local.outbox,[])
+})
+
+test('empty local bar only gets fixed subtrees, then managed nodes are projected once on resume',async()=>{
+  const h=await loseAccount({managed:true})
+  await h.bridge.checkSource()
+  const plan=await h.bridge.localMigration.preview()
+  assert.equal(plan.restoreCount,1)
+  assert.equal(plan.managedCount,1)
+  await h.bridge.localMigration.confirm(plan.token,true)
+  assert.equal(h.local.paused,true)
+  assert.equal(h.bar.children.length,1)
+  assert.equal(h.bar.children[0].children[0].title,"User's link")
+  assert.equal(h.local.binding.links.length,0)
+  await h.boot().sync()
+  await h.boot().sync()
+  assert.deepEqual(h.bar.children.map(n=>n.title),['账户目录','账户链接'])
+  assert.deepEqual(h.db.wire,[])
+  assert.equal(h.local.binding.links.length,1)
+})
+
+test('a change between preview and confirmation blocks migration and preserves old binding',async()=>{
+  for(const mutate of [
+    h=>h.bar.children.push(link('1000','new')),
+    h=>h.tree[0].children.push(h.account.bar,h.account.other),
+    h=>h.db.revision++,
+    h=>h.db.backupFailed=true,
+    h=>h.local.outbox.push({id:'pending'}),
+  ]){
+    const h=await loseAccount()
+    await h.bridge.checkSource()
+    const {token}=await h.bridge.localMigration.preview()
+    mutate(h)
+    await assert.rejects(h.bridge.localMigration.confirm(token,true))
+    assert.deepEqual(h.calls,[])
+    assert.equal(h.local.binding.scope,'account')
+    assert.equal(h.local.paused,true)
+  }
+})
+
+test('partial imports, different hierarchy, duplicates and outstanding work are never auto-adopted',async()=>{
+  for(const mutate of [
+    h=>h.bar.children.pop(),
+    h=>h.bar.children.reverse(),
+    h=>h.bar.children[0].children[0].url='https://other.test/',
+    h=>h.bar.children[1].title='unexpected',
+    h=>h.other.children.push(folder('55','Yopo')),
+    h=>h.local.outbox.push({id:'pending'}),
+    h=>h.local.job={type:'switch'},
+    h=>h.local.missing=[node('a','title')],
+    h=>h.tree[0].children.push(h.account.other),
+  ]){
+    const h=await loseAccount({restored:true})
+    mutate(h)
+    const before=clone(h.local)
+    await h.bridge.checkSource()
+    await assert.rejects(h.bridge.localMigration.preview())
+    assert.deepEqual(h.calls,[])
+    assert.deepEqual(h.local,{...before,paused:true})
+  }
+})
+
+test('each recorded migration prefix can be resumed with a new preview, never duplicate a folder',async()=>{
+  for(let stop=1;stop<=7;stop++){
+    const h=await loseAccount()
+    await h.bridge.checkSource()
+    const {token}=await h.bridge.localMigration.preview()
+    const create=h.api.create
+    let k=0
+    h.api.create=async fields=>{
+      if(++k===stop)throw Error('interrupted')
+      return create(fields)
+    }
+    await assert.rejects(h.bridge.localMigration.confirm(token,true),/interrupted/)
+    assert.equal(h.local.binding.scope,'account')
+    assert.equal(h.local.paused,true)
+    const migration=h.boot().localMigration
+    const preview=await migration.preview()
+    await migration.confirm(preview.token,true)
+    assert.equal(h.calls.length,7)
+    assert.equal(h.other.children.length,1)
+    assert.deepEqual(h.bar.children.map(n=>n.title),['账户目录','账户链接'])
+    assert.deepEqual(h.db.wire,[])
+  }
+})
+
+test('lost creation acknowledgement cannot cause a duplicate write',async()=>{
+  const h=await loseAccount()
+  await h.bridge.checkSource()
+  const {token}=await h.bridge.localMigration.preview()
+  const create=h.api.create
+  h.api.create=async fields=>{await create(fields);throw Error('lost response')}
+  await assert.rejects(h.bridge.localMigration.confirm(token,true))
+  await assert.rejects(h.boot().localMigration.preview())
+  assert.deepEqual(h.calls,['create'])
+  assert.equal(h.local.binding.scope,'account')
+  assert.equal(h.local.paused,true)
+})
+
 test('account-only preview is read-only; account writes require explicit confirmation',async()=>{
   const h=harness()
   addAccount(h,true)

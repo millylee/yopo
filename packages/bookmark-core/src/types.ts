@@ -69,11 +69,32 @@ export interface Backup {
   at: number
 }
 
+export interface FixedBackup {
+  clientId: string
+  at: number
+  nodes: NativeNode[]
+}
+
+export interface LocalPlan {
+  token: string
+  old: Binding
+  bar: NativeNode
+  other: string
+  fixed: NativeNode[]
+  backupAt: number | null
+  revision: number
+  managedCount: number
+}
+
 // Keep the storage shape stable across background worker restarts and upgrades.
 // The job and its progress live in separate keys to avoid rewriting the snapshot
 // after every move. Both are written together when an operation is started.
 export interface StorageState {
   binding?: Binding
+  fixedBackup?: FixedBackup
+  migrationPreview?: LocalPlan | null
+  migrationBackup?: LocalPlan
+  migrationJob?: { created: string[] } | null
   preview?: {
     token: string
     scope?: Scope

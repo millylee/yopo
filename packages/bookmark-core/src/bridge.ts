@@ -1,4 +1,5 @@
 import { createNativeClient, type NativeClient } from '@yopo/sdk'
+import { inspectSource, LocalMigration } from './migration.ts'
 import { boardFrom, canManage, equal, requireSafe, resume, rootOptions, roots, snapshotNode, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import type {
@@ -12,6 +13,7 @@ export class Bridge {
   private readonly api: BridgeOptions['api']
   readonly native: NativeClient['request']
   readonly state: NativeClient['state']
+  readonly localMigration: LocalMigration
 
   constructor(options: BridgeOptions) {
     this.storage = options.storage
@@ -19,6 +21,15 @@ export class Bridge {
     const client = createNativeClient(options.send)
     this.native = client.request
     this.state = client.state
+    this.localMigration = new LocalMigration(options.api,options.storage,client)
+  }
+
+  async checkSource() {
+    const state = await this.storage.get(['binding','paused','job','progress','outbox','migrationJob','missing'])
+    if (!state.binding || state.binding.scope === 'firefox') return
+    const issue = inspectSource(await this.api.getTree(),state)
+    if (issue && !state.paused) await this.storage.set({ paused:true })
+    return issue
   }
 
   private async backup(reason: BackupRequest['reason'], binding: InitialBinding, before: NativeNode[]): Promise<void> {
@@ -141,6 +152,8 @@ export class Bridge {
   }
 
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
+    const issue = await this.checkSource()
+    if (issue) throw new Error(issue.message)
     const pending = await this.storage.get(['job', 'progress'])
     if (pending.job) {
       requireSafe(pending.progress, '无法读取未完成任务的进度。')
@@ -149,6 +162,18 @@ export class Bridge {
     const { binding, outbox = [] } = await this.storage.get(['binding', 'outbox'])
     if (!binding) return
     const board = boardFrom(await this.api.getTree(), binding)
+    // Keep the latest complete fixed subtrees. Never overwrite them with a
+    // partial or empty tree after the browser drops its account roots.
+    if (binding.scope === 'account' && binding.fixed.length) {
+      const ids = new Set(binding.fixed)
+      const nodes = board[0]?.children?.filter(n=>ids.has(n.id)) ?? []
+      if (nodes.length === ids.size) {
+        const {fixedBackup} = await this.storage.get('fixedBackup')
+        if (fixedBackup?.clientId !== binding.clientId || !equal(fixedBackup.nodes,nodes)) {
+          await this.storage.set({fixedBackup:{clientId:binding.clientId,at:Date.now(),nodes}})
+        }
+      }
+    }
     const b = await this.saveCapture(binding, board, { approved }, outbox)
     let index = 0
     while (index < outbox.length) {
