@@ -24,17 +24,14 @@ const canonical = (url: string): string => (url ? new URL(url).href : '')
 const under = (b: Binding, space: BoundSpace): string => (space.id === b.active ? b.bar : space.folder)
 
 // Enrolment can see the same subtree via the browser and an already populated
-// daemon. Only match complete, ordered trees in the selected space. Consume
+// daemon. Only match complete, ordered trees in active or public space. Consume
 // each logical ID once, preserving repeated URLs at distinct positions.
-function matchSeed(board: NativeNode[], b: Binding, seed: NodeRecord[]): Binding {
+function matchSeed(board: NativeNode[], b: Binding, seed: NodeRecord[], publicSeed = false): Binding {
+  const shared = publicSeed && !b.spaces.some((s) => s.id === PUBLIC_SPACE)
   const linked = new Set([...b.links, ...(b.peer?.links ?? [])].map((l) => l.node.id))
   const children = new Map<string | null, NodeRecord[]>()
   for (const row of seed) {
-    if (
-      (row.spaceId !== b.active &&
-        (row.spaceId !== PUBLIC_SPACE || b.spaces.some((s) => s.id === PUBLIC_SPACE))) ||
-      row.deletedAt !== null
-    )
+    if ((row.spaceId !== b.active && (!shared || row.spaceId !== PUBLIC_SPACE)) || row.deletedAt !== null)
       continue
     const values = children.get(row.parentId) ?? []
     values.push(row)
@@ -168,7 +165,7 @@ function collectOne(
 }
 
 export function collect(board: NativeNode[], binding: Binding, options: CaptureOptions = {}): Capture {
-  if (options.seed?.length) binding = matchSeed(board, binding, options.seed)
+  if (options.seed?.length) binding = matchSeed(board, binding, options.seed, options.publicSeed)
   if (!binding.peer) return collectOne(board, binding, options)
   const b = options.seed ? binding : protectCopies(board, binding)
   const peer = b.peer!

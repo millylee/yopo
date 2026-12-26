@@ -171,7 +171,13 @@ export class Bridge {
     requireSafe(job.revision === remote.revision, '接入期间书签库发生变化，已保留进度，请先核对。')
     const binding = await finishJoin(this.api, this.storage, job)
     const board = boardFrom(await this.api.getTree(), binding)
-    await this.saveCapture(binding, board, { seed: remote.nodes }, [], true)
+    await this.saveCapture(
+      binding,
+      board,
+      { seed: remote.nodes, publicSeed: hasPublicSpace(remote) },
+      [],
+      true,
+    )
   }
 
   async retryJoin() {

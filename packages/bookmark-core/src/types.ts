@@ -61,6 +61,7 @@ export interface SyncOptions {
 export interface CaptureOptions {
   approved?: string[]
   seed?: NodeRecord[]
+  publicSeed?: boolean
 }
 
 export type Capture = { missing: NodeRecord[] } | { changes: Change[]; binding: Binding }

@@ -1144,3 +1144,27 @@ test('Firefox separators remain private and public bookmarks stay visible on wor
   assert.deepEqual(h.bar.children.map(n=>n.title),['','固定','开发','飞书','NAS','影音'])
   assert(!h.db.nodes.some(n=>n.title===''))
 })
+
+test('restored HTML with literal apostrophe entities cannot create an extra public copy',async()=>{
+  const h=upgrade(harness())
+  h.lookup('5').title='User&#x27;s link'
+  h.db.nodes.push({...node('remote',"User's link",'public'),url:h.lookup('5').url})
+  await pins(h)
+  assert.equal(h.bar.children.filter(n=>n.url===h.lookup('5').url).length,1)
+  await assert.rejects(plan(h,'public','User&#x27;s link'),/HTML/)
+  assert.equal(h.db.applied.length,0)
+})
+
+test('a legacy custom public ID remains a switchable space when there is no builtin marker',async()=>{
+  const h=upgrade(harness())
+  h.db.publicConflict=true
+  h.db.spaces[2].name='自建'
+  const view=await h.bridge.preview()
+  assert.deepEqual(view.spaces.map(s=>s.id),['work','home','public'])
+  await h.bridge.bind({token:view.token,active:'work',selected:['5']})
+  await assert.rejects(h.bridge.manager(),/旧库/)
+  await h.bridge.switchTo('public')
+  assert.deepEqual(h.bar.children.map(n=>n.id),['9','3'])
+  await h.bridge.switchTo('work')
+  assert.deepEqual(h.bar.children.map(n=>n.id),['9','3','5'])
+})

@@ -137,9 +137,11 @@ type Context = Awaited<ReturnType<typeof managementContext>>
 function adopt(ctx: Context, ids: Set<string>, destination: string, staged: Binding) {
   const { tree, pins, mapped } = ctx
   const matches = new Map<string, NodeRecord[]>()
+  const restored = new Set<string>()
   for (const roots of tree.spaces.values())
     for (const root of roots) {
       const key = treeKey(root, tree.children)
+      restored.add(key.replaceAll('&#x27;', "'"))
       const group = matches.get(key) ?? []
       group.push(root)
       matches.set(key, group)
@@ -171,7 +173,12 @@ function adopt(ctx: Context, ids: Set<string>, destination: string, staged: Bind
   for (const [id, { node, peer }] of pins) {
     if (!ids.has(id)) continue
     const side = peer ? staged.peer! : staged
-    const group = matches.get(signature(node, false)) ?? []
+    const key = signature(node, false)
+    requireSafe(
+      matches.has(key) || !restored.has(key.replaceAll('&#x27;', "'")),
+      '书签库中已有疑似 HTML 恢复前的同一条目，请核对单引号和标题后重试。',
+    )
+    const group = matches.get(key) ?? []
     const index = group.findIndex((row) => row.spaceId === destination && !mapped.has(row.id))
     const old = index === -1 ? undefined : group.splice(index, 1)[0]
     if (old) reused++
