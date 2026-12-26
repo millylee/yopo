@@ -221,11 +221,79 @@ export function LocalMigration({ preview, send, onExport }: RecoveryActions & { 
   );
 }
 
+// Folder labels can themselves contain a URL. Keep userinfo out of visible
+// paths and tooltips, including when the URL follows a space or folder name.
+function reviewText(value: string) {
+  return value.replace(/https?:\/\/\S+/gi, displayBookmarkUrl);
+}
+
+function NativeReviewPanel({ review, locked, send }: Actions & {
+  review: NonNullable<Status['review']>; locked: boolean;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [limit, setLimit] = useState(50);
+  const { kind, items, folders, bookmarks, token, reason } = review;
+  const misplaced = kind === 'misplaced';
+  const canKeep = misplaced && review.canKeep === true;
+  const disabled = locked || !token || !items.length;
+  const ready = confirmed && !disabled;
+
+  function resolve(choice: 'apply' | 'keep') {
+    if (!ready || !(choice === 'apply' ? review.canApply : canKeep)) return;
+    // A failed reply may follow a successful write. Always ask again on retry.
+    setConfirmed(false);
+    send({ cmd: 'resolveNative', choice, token, confirmed: true });
+  }
+
+  return (
+    <section id="native-review" data-kind={kind} aria-labelledby="native-review-heading">
+      <h2 id="native-review-heading">{misplaced ? '有书签存入了管理目录' : '确认跨空间移动'}</h2>
+      <p id="native-review-count">共 {bookmarks} 个书签、{folders} 个文件夹</p>
+      <ul id="native-review-list" tabIndex={0} aria-label="待核对条目与移动路径">
+        {items.slice(0, limit).map((item, i) => (
+          <li key={i}>
+            <strong><bdi>{reviewText(item.title) || '未命名'}</bdi></strong>
+            <span><bdi>{reviewText(item.from)}</bdi> → <bdi>{reviewText(item.to)}</bdi></span>
+          </li>
+        ))}
+        {limit < items.length && (
+          <li><Button className="text" onClick={() => setLimit(limit + 50)}>
+            显示更多 · 剩余 {items.length - limit} 项
+          </Button></li>
+        )}
+      </ul>
+      {misplaced ? (
+        <p>移到书签栏会加入当前空间。{canKeep &&
+          '选择「留在本机存档」会移到同一书签来源的「本机存档」，已在存档中的条目保留原位。Yopo 不同步存档。'}</p>
+      ) : (
+        <p>确认后将按新位置更新空间。要取消，请在浏览器中移回原处，再点「立即同步」。</p>
+      )}
+      <p>同步会包含完整网址及其中的用户名和密码。
+        {canKeep ? '即使留在存档，Google 或 Firefox Sync 也可能将它们同步到其他设备。'
+          : '浏览器也可能将改动同步到其他设备。'}</p>
+      {reason && <p id="native-review-reason" role="status">{reviewText(reason)}</p>}
+      <label>
+        <input id="native-review-confirm" type="checkbox" checked={confirmed}
+          disabled={disabled || (!review.canApply && !canKeep)}
+          onChange={e => setConfirmed(e.currentTarget.checked)} />
+        我已核对条目、目标和同步范围
+      </label>
+      <div className="row">
+        {misplaced && <Button id="native-review-keep" disabled={!ready || !canKeep}
+          onClick={() => resolve('keep')}>留在本机存档</Button>}
+        <Button id="native-review-apply" className="primary" disabled={!ready || !review.canApply}
+          onClick={() => resolve('apply')}>{misplaced ? '移到当前书签栏' : '确认移动并同步'}</Button>
+      </div>
+    </section>
+  );
+}
+
 export function Manage({ state, send, onExport, onManage, migrated }: RecoveryActions & {
   state: Status; migrated: boolean; onManage: () => void;
 }) {
-  const { spaces = [], newSpaces, active, scope, count, fixedCount, pending, job, paused, missing, lastSync, scopeIssue } = state;
+  const { spaces = [], newSpaces, active, scope, count, fixedCount, pending, job, paused, missing, lastSync, scopeIssue, review } = state;
   const blocked = Boolean(scopeIssue);
+  const reviewLocked = Boolean(blocked || paused || job || pending || state.accountOffline);
   const choices = [...spaces, ...newSpaces];
   const bound = new Set(spaces.map(s => s.id));
   function approve() {
@@ -254,7 +322,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
         <div id="source-available">
           <p>检测到{sourceLabel[state.additionalSource]}。{paused ? '继续后可预览接入。' :
             '接入后一起切换空间，重叠内容不会重复导入。'}</p>
-          <Button id="source-preview" disabled={paused || Boolean(job)} onClick={() => send({ cmd: 'previewAdditional' })}>
+          <Button id="source-preview" disabled={paused || Boolean(job || review)} onClick={() => send({ cmd: 'previewAdditional' })}>
             接入新增书签
           </Button>
         </div>
@@ -264,22 +332,26 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
           已改用本机书签，仍处于暂停状态。核对书签后，请手动点击“继续”同步托管条目。
         </div>
       )}
+      {review && <NativeReviewPanel
+        key={JSON.stringify([review.token, reviewLocked, review.canApply, review.canKeep])}
+        review={review} locked={reviewLocked} send={send}
+      />}
       <div id="management">
         <span id="public-count">{state.publicConflict ? '公共空间待核对' :
           state.publicCount == null ? '公共空间 · 待连接新版服务' : '公共空间 · ' + state.publicCount + ' 项'}</span>
-        <Button id="open-manager" onClick={onManage}><Icon name="folder" />管理书签</Button>
+        <Button id="open-manager" disabled={!!review} onClick={onManage}><Icon name="folder" />管理书签</Button>
       </div>
       {blocked
         ? <p className="entry-note">请先核对原书签来源，确认目录可用后再整理。</p>
         : paused ? <p className="entry-note">暂停期间可查看书签，继续同步后才能移动。</p>
-        : !!fixedCount && <p className="entry-note">旧固定项尚未共享。点「管理书签」选择要转入公共空间的内容。</p>}
+        : !review && !!fixedCount && <p className="entry-note">旧固定项尚未共享。点「管理书签」选择要转入公共空间的内容。</p>}
       <div id="spaces" className="items">
         {choices.map(s => {
           const current = active === s.id;
           const attach = !bound.has(s.id);
           return (
             <Button key={s.id} title={s.name} aria-pressed={current}
-              disabled={blocked || current || paused || Boolean(job) || (attach && state.accountOffline)}
+              disabled={blocked || current || paused || Boolean(job || review) || (attach && state.accountOffline)}
               onClick={() => send({ cmd: attach ? 'attach' : 'switch', id: s.id })}>
               <span>{s.name}</span>
               <b>{attach ? (state.accountOffline ? '等待账户恢复' : '接入 +') : current ? '✓ 使用中' : '切换 →'}</b>
@@ -287,7 +359,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
           );
         })}
       </div>
-      {missing.length > 0 && !paused && !blocked && (
+      {missing.length > 0 && !review && !paused && !blocked && (
         <div id="missing" className="notice">
           <p id="absent">{missing.length} 个条目缺失，请核对原生书签和备份。</p>
           <ul>{missing.map(n => <li key={n.id}>{displayBookmarkUrl(n.title) || '未命名'}</li>)}</ul>
@@ -296,6 +368,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
       )}
       <p id="info" role="status">
         {blocked ? '等待核对书签目录' : paused ? '已暂停，恢复后将核对期间的编辑。' :
+          review ? '请先核对书签，再切换空间。' :
           lastSync ? '上次本机同步 ' + new Date(lastSync).toLocaleTimeString() : '等待本机服务'}
         {pending > 0 && ' · 待确认 ' + pending + ' 批'}
         {job && ' · 待恢复 ' + job.done + '/' + job.total}

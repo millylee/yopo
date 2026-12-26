@@ -66,6 +66,7 @@ async function exportBackup() {
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
     'migrationBackup', 'migrationJob', 'fixedBackup', 'transferBackup', 'transferJob',
     'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot', 'privateIndex',
+    'nativeInput', 'nativeReviewBackup', 'misplacedIndex',
   ]);
   const link = document.createElement('a');
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -156,7 +157,9 @@ function App() {
     };
   }, [screen.kind, pending, migration]);
 
-  const error = problem || (screen.kind === 'manage' && !screen.state.scopeIssue && screen.state.problem);
+  const state = screen.kind === 'manage' ? screen.state : undefined;
+  const message = problem || (!state?.scopeIssue && state?.problem);
+  const error = message && message !== state?.review?.reason ? message : null;
   const onExport = () => exportBackup().catch(e => setProblem(errorText(e)));
   const onManage = () => {
     const url = new URL('/manage.html', browser.runtime.getURL('/')).href;
@@ -177,6 +180,7 @@ function App() {
           {pending === 'status' ? '读取中…' : pending === 'checkHost' ? '正在检测本机连接…' :
             pending === 'previewLocal' ? '正在核对本机书签和备份…' :
             pending === 'migrateLocal' ? '正在迁移，请勿移动书签…' :
+            pending === 'resolveNative' ? '正在核对并处理书签，请勿移动…' :
             pending === 'preview' || pending === 'previewAdditional' ? '正在预览书签…' :
             pending === 'open' ? '正在打开导航页…' : '处理中，请勿移动书签…'}
         </div>
