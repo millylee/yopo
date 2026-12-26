@@ -1,4 +1,4 @@
-# Yopo 书签空间扩展 0.4.2
+# Yopo 书签空间扩展 0.4.3
 
 **首次试用**请先阅读[安装和运行说明](../../docs/operations.md)。**已接入用户**请使用[原路径升级](../../docs/operations.md#从旧版升级)，保留扩展 ID、固定项、待提交操作和目录映射。公共空间与批量移动需要 0.4 系列本机服务。首次接入的「检测连接」要求 0.4.1 及以上 Host，检测不唤醒 Daemon。
 
@@ -90,5 +90,26 @@ uv run apps/extension/tests/native_input_smoke.py
 Firefox 联调需指定 `YOPO_TEST_FIREFOX` 和 `YOPO_GECKODRIVER`，再运行 `uv run apps/extension/tests/firefox_smoke.py`。两种 Manifest 分别运行在临时配置中，原生通信由测试夹具模拟。另用 `pnpm test:daemon` 验证真实 Firefox 参数及消息帧处理。
 
 使用 `uv run apps/extension/tests/cross_browser_smoke.py` 验证两个浏览器共用同一个临时 Daemon。Chromium 把目录转入公共空间后，在 Firefox 中编辑其中的书签，检查两端独立切换和重复同步行为。测试用本机回环连接转发实际消息帧，绕过注册表发现。
+
+### 大空间切换回归
+
+先构建扩展，指定与其他联调相同的浏览器和测试程序路径。以下测试只使用临时配置文件。
+
+```powershell
+$env:YOPO_REQUIRE_SMOOTH_SWITCH = '1'
+uv run apps/extension/tests/switch_performance_smoke.py
+uv run apps/extension/tests/firefox_switch_smoke.py
+```
+
+Chromium 用 750 个顶层条目、共 780 个节点往返切换工作与空家庭空间。测试通过原生移动事件重建书签栏，记录前 10 个位置的变化次数、整树读取、单次按 ID 查询和请求耗时。前 10 项是观察窗口，实际屏幕宽度和书签标题会影响可见数量。脚本不测渲染帧率，也不使用固定毫秒数判定成败。Firefox MV2、MV3 分别覆盖 48 个可移动根节点、嵌套目录、固定项与分隔符。
+
+本机隔离 Chromium 三轮测试的中位数如下。两版都使用 0.4.2 本机服务和相同的合成数据。请求耗时包含切换前同步、备份、移动和状态回传。
+
+| 方向 | 扩展 | 前 10 项变化次数 | 首次变化的移动序号 | 整树读取 | 按 ID 查询 | 请求耗时 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 工作 → 家庭 | 0.4.2 | 750 | 1 | 757 | 0 | 3682 ms |
+| 工作 → 家庭 | 0.4.3 | 10 | 741 | 31 | 750 | 741 ms |
+| 家庭 → 工作 | 0.4.2 | 10 | 1 | 758 | 0 | 3381 ms |
+| 家庭 → 工作 | 0.4.3 | 10 | 1 | 32 | 750 | 672 ms |
 
 内测版使用独立的 `packaging/windows/preview-public.pem` 固定解压目录加载时的 Chromium ID。这个公钥只标识内测副本，不用于程序签名。请勿替换公钥或将它加入开发版清单。将 `YOPO_PREVIEW_STAGE` 指向安装包解出的程序目录或构建脚本输出的 source 目录，运行 `uv run apps/extension/tests/preview_setup_smoke.py`，检查离线指南、不同安装路径的 ID 和版本握手。
