@@ -122,3 +122,19 @@ select:disabled { opacity: 1; cursor: default; }
 #missing button { font-size: 13px; min-height: 0; padding: 6px 9px; }
 .actions { position: sticky; bottom: 0; background: var(--bg); padding: 7px 0 13px; margin-bottom: -13px; }
 #setup:has(.notice) #entries { max-height: 80px; }
+#count { text-align: right; font-variant-numeric: tabular-nums; }
+#scope-warning h2 { margin-bottom: 5px; }
+#scope-warning .row { margin-top: 10px; }
+#scope-warning button, #migration #export { font-size: 13px; min-height: 34px; padding: 5px 10px; }
+#manage:has(#scope-warning) #spaces { max-height: 96px; }
+#migration-done {
+  padding: 10px 12px; margin-bottom: 12px; border-radius: 10px;
+  color: var(--accent); background: var(--tint); font-size: 13px;
+}
+.migration-counts {
+  margin: 0 0 11px; padding: 6px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card); font-size: 13px;
+}
+.migration-counts div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.migration-counts dt { color: var(--muted); }
+.migration-counts dd { font-variant-numeric: tabular-nums; margin: 0; text-align: right; }

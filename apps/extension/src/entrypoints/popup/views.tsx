@@ -1,6 +1,6 @@
 import { Button } from '@yopo/ui';
 import { useState } from 'react';
-import type { PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
+import type { MigrationPreview, PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
 type Actions = { send: (message: PopupRequest) => void };
 
@@ -82,7 +82,7 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           </Button>}
       </div>
       {items.length > 0
-        ? <p>不勾选的条目将固定在栏内。勾选文件夹会导入全部子项。</p>
+        ? <p>未勾选的条目将固定在栏内，Yopo 只在本机备份，不上传到远端存储。勾选文件夹会导入全部子项。</p>
         : <p>当前书签栏为空，无需导入。</p>}
       <div id="entries" className="items">
         {items.map(item => (
@@ -116,8 +116,81 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
   );
 }
 
-export function Manage({ state, send, onExport }: Actions & { state: Status; onExport: () => void }) {
-  const { spaces = [], newSpaces, active, scope, count, pending, job, paused, missing, lastSync } = state;
+function ExportButton({ onExport }: { onExport: () => void }) {
+  return (
+    <Button id="export" title="备份可能包含私人网址，请妥善保管" onClick={onExport}>
+      导出备份
+    </Button>
+  );
+}
+
+type RecoveryActions = Actions & { onExport: () => void };
+
+function ScopeWarning({ issue, send }: Actions & { issue: NonNullable<Status['scopeIssue']> }) {
+  return (
+    <div className="notice" id="scope-warning" role="alert">
+      <h2>书签来源已改变</h2>
+      <p>{issue.message}</p>
+      <p>本机书签栏有 {issue.localCount} 个顶层条目，原绑定有 {issue.fixedCount} 个固定项。</p>
+      {!issue.canMigrate && <p>请先导出备份，检查原账户和书签目录，再重新检查。</p>}
+      <div className="row">
+        {issue.canMigrate && (
+          <Button id="migration-preview" className="primary" onClick={() => send({ cmd: 'previewLocal' })}>
+            预览迁移到本机
+          </Button>
+        )}
+        <Button id="recheck" onClick={() => send({ cmd: 'status' })}>重新检查</Button>
+      </div>
+    </div>
+  );
+}
+
+export function LocalMigration({ preview, send, onExport }: RecoveryActions & { preview: MigrationPreview }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const { localCount, fixedCount, restoreCount, managedCount, spaceCount, backupAt } = preview;
+  function migrate() {
+    if (confirmed) send({ cmd: 'migrateLocal', token: preview.token, confirmed: true });
+  }
+  return (
+    <section id="migration">
+      <div className="row caption">
+        <h1>迁移到本机书签</h1>
+        <ExportButton onExport={onExport} />
+      </div>
+      <p>请先核对本机目录和备份，再决定是否继续。</p>
+      <dl className="migration-counts">
+        <div><dt>本机书签栏</dt><dd>{localCount} 个顶层条目</dd></div>
+        <div><dt>原账户固定项</dt><dd>{fixedCount} 个顶层条目</dd></div>
+        <div><dt>从备份新增</dt><dd>{restoreCount} 个顶层条目</dd></div>
+        {backupAt != null && <div><dt>备份时间</dt><dd>{new Date(backupAt).toLocaleString('zh-CN')}</dd></div>}
+      </dl>
+      <p>{restoreCount > 0
+        ? '将从本机备份补回固定项及其子项，保留已恢复的内容。'
+        : localCount > 0 ? '保留本机现有条目，不重复导入原账户固定项。' : '本次不会新增固定项。'}
+        固定项只保存在本机，Yopo 不会将其上传到远端存储。
+      </p>
+      <p>将重建本机 Yopo 目录，迁移后仍暂停。请先核对书签，再点“继续”，从本机服务同步 {spaceCount} 个空间的 {managedCount} 个托管条目。</p>
+      <div className="notice">
+        <p>再次开启 Google 书签同步可能产生重复，请先核对本机和账户书签。</p>
+        <label>
+          <input id="allow-migration" type="checkbox" checked={confirmed}
+            onChange={e => setConfirmed(e.target.checked)} />
+          我已核对预览，同意改用本机书签
+        </label>
+      </div>
+      <div className="row actions">
+        <Button id="cancel" onClick={() => send({ cmd: 'status' })}>取消</Button>
+        <Button id="migrate" className="primary" disabled={!confirmed} onClick={migrate}>
+          确认迁移并保持暂停
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+export function Manage({ state, send, onExport, migrated }: RecoveryActions & { state: Status; migrated: boolean }) {
+  const { spaces = [], newSpaces, active, scope, count, fixedCount, pending, job, paused, missing, lastSync, scopeIssue } = state;
+  const blocked = Boolean(scopeIssue);
   const choices = [...spaces, ...newSpaces];
   const bound = new Set(spaces.map(s => s.id));
   function approve() {
@@ -130,19 +203,25 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
     <section id="manage">
       <div className="row caption">
         <h1>书签栏空间</h1>
-        <small id="count">{count} 个条目</small>
+        <small id="count">{count ?? 0} 个托管条目{fixedCount != null && ' · ' + fixedCount + ' 个固定项'}</small>
       </div>
       <p id="bound-scope">{sourceLabel[scope]}
-        {scope === 'account' && ' · 切换可能同步到其他设备'}
+        {scope === 'account' && !blocked && ' · 切换可能同步到其他设备'}
         {scope === 'firefox' && ' · 无法识别 Firefox Sync 状态'}
       </p>
+      {scopeIssue && <ScopeWarning issue={scopeIssue} send={send} />}
+      {migrated && scope === 'local' && paused && !blocked && (
+        <div id="migration-done" role="status">
+          已改用本机书签，仍处于暂停状态。核对书签后，请手动点击“继续”同步托管条目。
+        </div>
+      )}
       <div id="spaces" className="items">
         {choices.map(s => {
           const current = active === s.id;
           const attach = !bound.has(s.id);
           return (
             <Button key={s.id} title={s.name} aria-pressed={current}
-              disabled={current || paused || Boolean(job)}
+              disabled={blocked || current || paused || Boolean(job)}
               onClick={() => send({ cmd: attach ? 'attach' : 'switch', id: s.id })}>
               <span>{s.name}</span>
               <b>{attach ? '接入 +' : current ? '✓ 使用中' : '切换 →'}</b>
@@ -150,7 +229,7 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
           );
         })}
       </div>
-      {missing.length > 0 && !paused && (
+      {missing.length > 0 && !paused && !blocked && (
         <div id="missing" className="notice">
           <p id="absent">{missing.length} 个条目缺失，请核对原生书签和备份。</p>
           <ul>{missing.map(n => <li key={n.id}>{n.title || '未命名'}</li>)}</ul>
@@ -158,19 +237,19 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
         </div>
       )}
       <p id="info" role="status">
-        {paused ? '已暂停，恢复后将核对期间的编辑。' :
+        {blocked ? '等待核对书签目录' : paused ? '已暂停，恢复后将核对期间的编辑。' :
           lastSync ? '上次本机同步 ' + new Date(lastSync).toLocaleTimeString() : '等待本机服务'}
         {pending > 0 && ' · 待确认 ' + pending + ' 批'}
         {job && ' · 待恢复 ' + job.done + '/' + job.total}
       </p>
       <div className="row actions">
-        <Button id="sync" className="primary" disabled={paused} onClick={() => send({ cmd: 'sync' })}>
+        <Button id="sync" className="primary" disabled={blocked || paused} onClick={() => send({ cmd: 'sync' })}>
           {job ? '重试恢复' : '立即同步'}
         </Button>
-        <Button id="pause" onClick={() => send({ cmd: paused ? 'resume' : 'pause' })}>
+        <Button id="pause" disabled={blocked && paused} onClick={() => send({ cmd: paused ? 'resume' : 'pause' })}>
           {paused ? '继续' : '暂停'}
         </Button>
-        <Button id="export" title="备份可能包含私人网址，请妥善保管" onClick={onExport}>导出备份</Button>
+        <ExportButton onExport={onExport} />
       </div>
     </section>
   );

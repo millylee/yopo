@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { BrandLogo, Button } from '@yopo/ui';
-import type { PopupRequest, PopupResponse, PopupResult, Preview, Status } from '@yopo/protocol';
-import { Manage, Setup, Welcome } from './views';
+import type { MigrationPreview, PopupRequest, PopupResponse, PopupResult, Preview, Status } from '@yopo/protocol';
+import { LocalMigration, Manage, Setup, Welcome } from './views';
 import './style.css';
 
 type Screen =
@@ -37,7 +37,14 @@ async function request(message: PopupRequest): Promise<PopupResult> {
 }
 
 function isPreview(data: PopupResult): data is Preview {
-  return 'token' in data && typeof data.token === 'string' && Array.isArray(data.choices);
+  return 'token' in data && typeof data.token === 'string' && 'choices' in data && Array.isArray(data.choices);
+}
+
+function isMigrationPreview(data: PopupResult): data is MigrationPreview {
+  if (!('kind' in data) || data.kind !== 'localMigration' || !data.token) return false;
+  const counts = [data.localCount, data.fixedCount, data.restoreCount, data.managedCount, data.spaceCount];
+  return typeof data.token === 'string' && counts.every(n => Number.isSafeInteger(n) && n >= 0)
+    && data.localCount + data.restoreCount === data.fixedCount;
 }
 
 function isStatus(data: PopupResult): data is Status {
@@ -46,7 +53,7 @@ function isStatus(data: PopupResult): data is Status {
 
 function statusScreen(data: PopupResult): Screen {
   if (!isStatus(data)) throw new Error('无法读取书签状态。');
-  return data.active ? { kind: 'manage', state: data } : { kind: 'welcome' };
+  return data.active || data.scopeIssue ? { kind: 'manage', state: data } : { kind: 'welcome' };
 }
 
 function errorText(error: unknown) {
@@ -57,6 +64,7 @@ async function exportBackup() {
   // Keep the existing profile export format. No data leaves the browser.
   const backup = await browser.storage.local.get([
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
+    'migrationBackup', 'migrationJob', 'fixedBackup',
   ]);
   const link = document.createElement('a');
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -70,6 +78,8 @@ async function exportBackup() {
 
 function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'welcome' });
+  const [migration, setMigration] = useState<MigrationPreview | null>(null);
+  const [migrated, setMigrated] = useState(false);
   const [pending, setPending] = useState<PopupRequest['cmd'] | null>('status');
   const [problem, setProblem] = useState('');
   const inFlight = useRef(false);
@@ -79,14 +89,20 @@ function App() {
     inFlight.current = true;
     setPending(message.cmd);
     setProblem('');
+    // Never reuse approval after a cancelled, failed or interrupted migration.
+    if (message.cmd === 'status' || message.cmd === 'migrateLocal') setMigration(null);
     try {
       const data = await request(message);
       if (message.cmd === 'open') return;
-      if (message.cmd === 'preview') {
+      if (message.cmd === 'previewLocal') {
+        if (!isMigrationPreview(data)) throw new Error('迁移预览已失效，请重新检查书签目录。');
+        setMigration(data);
+      } else if (message.cmd === 'preview') {
         if (!isPreview(data)) throw new Error('预览已失效，请重新连接。');
         setScreen({ kind: 'setup', preview: data });
       } else {
         setScreen(statusScreen(data));
+        setMigrated(message.cmd === 'migrateLocal');
       }
     } catch (error) {
       // A failed command may still have recorded an outbox entry or a switch job.
@@ -106,7 +122,7 @@ function App() {
   // Reflect local queue updates while the user keeps this popup open. Never
   // replace an import preview or interrupt an in-progress interactive request.
   useEffect(() => {
-    if (screen.kind !== 'manage' || pending) return;
+    if (screen.kind !== 'manage' || pending || migration) return;
     let live = true;
     let timer: number | undefined;
     const changed = () => {
@@ -126,9 +142,10 @@ function App() {
       window.clearTimeout(timer);
       browser.storage.onChanged.removeListener(changed);
     };
-  }, [screen.kind, pending]);
+  }, [screen.kind, pending, migration]);
 
-  const error = problem || (screen.kind === 'manage' && screen.state.problem);
+  const error = problem || (screen.kind === 'manage' && !screen.state.scopeIssue && screen.state.problem);
+  const onExport = () => exportBackup().catch(e => setProblem(errorText(e)));
   return (
     <>
       <header inert={pending !== null}>
@@ -140,7 +157,8 @@ function App() {
       <main>
         <div id="error" role="alert" hidden={!error}>{error}</div>
         <div id="loading" role="status" hidden={pending === null}>
-          {pending === 'status' ? '读取中…' : pending === 'preview' ? '正在预览书签…' :
+          {pending === 'status' ? '读取中…' : pending === 'previewLocal' ? '正在核对本机书签和备份…' :
+            pending === 'migrateLocal' ? '正在迁移，请勿移动书签…' : pending === 'preview' ? '正在预览书签…' :
             pending === 'open' ? '正在打开导航页…' : '处理中，请勿移动书签…'}
         </div>
         <div inert={pending !== null}>
@@ -148,10 +166,9 @@ function App() {
           {screen.kind === 'setup' && (
             <Setup key={screen.preview.token} preview={screen.preview} send={send} />
           )}
-          {screen.kind === 'manage' && (
-            <Manage state={screen.state} send={send}
-              onExport={() => exportBackup().catch(e => setProblem(errorText(e)))} />
-          )}
+          {screen.kind === 'manage' && (migration && screen.state.scopeIssue?.canMigrate
+            ? <LocalMigration key={migration.token} preview={migration} send={send} onExport={onExport} />
+            : <Manage state={screen.state} send={send} migrated={migrated} onExport={onExport} />)}
         </div>
       </main>
     </>

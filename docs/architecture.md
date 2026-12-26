@@ -121,6 +121,10 @@ sequenceDiagram
 
 ### 管理范围
 
+浏览器的合并视图和 Yopo 的操作范围分开处理。Chrome 可将两套目录交错显示，扩展按目录类型、存储来源和 ID 校验实际目标。合并展示行为可参考 [Chromium BookmarkMergedSurfaceService](https://github.com/chromium/chromium/blob/main/chrome/browser/bookmarks/bookmark_merged_surface_service.h)。当来源消失时，先暂停再处理任何队列或变更。停用 Google 书签同步、退出账户和浏览器临时隐藏目录都可能改变可见树，扩展不会仅凭缺失事件判断原因。
+
+账户转本机是一项独立的、需要确认的操作。优先使用完整的固定项快照，旧版可回退到初次接入备份。只在本机为空或已有固定项逐项匹配时迁移。持久化迁移计划，每步记录新创建的节点 ID，重试时验证已完成的前缀。若创建成功但 ID 未写入，拒绝猜测归属。新绑定确认后保持暂停，保留旧映射、原始备份和原客户端 ID。迁移不调用书签移动、改名、删除或同步提交接口。
+
 建议先验证“切换书签栏”模式。首次启用时预览并备份现有可编辑条目，用户选择哪些归入初始空间，哪些作为始终显示的固定项。以后切换时保留固定项和受策略管理的节点，只调整授权范围内的条目。另可提供“仅管理指定文件夹”模式，目录外的个人书签保持原样。
 
 [Chrome Bookmarks API](https://developer.chrome.com/docs/extensions/reference/api/bookmarks) 和 [Firefox bookmarks API](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks) 允许扩展管理书签，但保留了根节点等限制。实现时识别可编辑的子项，保留系统文件夹。浏览器节点 ID 仅用于本配置文件内的映射，跨浏览器使用 Yopo 的稳定 ID。
