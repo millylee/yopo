@@ -5,6 +5,8 @@ import { Bookmarks, BookmarkMenu } from './Bookmarks'
 import { Editors } from './Editors'
 import { History } from './History'
 import { Storage } from './Storage'
+import { Spaces } from './Spaces'
+import { Organize } from './Organize'
 import { Banner, Header, Logo, Sidebar } from './Shell'
 import { buildIndex, parseRoute } from './library'
 import { useLibrary } from './useLibrary'
@@ -80,7 +82,9 @@ function App() {
         <div className="page">
           {banner}
           <div id="view" aria-live="polite" className={nav.layout}>
-            {page === 'sync' ? <Storage /> : page === 'history' ? <History /> : <Bookmarks key={nav.hash} />}
+            {page === 'sync' ? <Storage /> : page === 'history' ? <History /> :
+              page === 'workspaces' ? <Spaces/> : page === 'organize' ? <Organize/> :
+              <Bookmarks key={nav.hash} />}
           </div>
         </div>
       </main>

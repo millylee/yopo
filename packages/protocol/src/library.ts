@@ -1,6 +1,9 @@
 export interface Space {
   id: string
   name: string
+  color?: string
+  icon?: string
+  archived?: boolean
 }
 
 export interface BoundSpace extends Space {

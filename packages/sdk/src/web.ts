@@ -1,17 +1,18 @@
 import {
   isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
-  type PreviewResult, type WebCommand, type WebState,
+  isLinkReport, type LinkCheck, type LinkReport, type PreviewResult, type WebCommand, type WebState,
 } from '@yopo/protocol'
 
 export interface WebClient {
   state(): Promise<WebState>
   preview<C extends PreviewCommand>(cmd: C): Promise<PreviewResult<C>>
+  checkLinks(cmd: LinkCheck): Promise<LinkReport>
   command(command: WebCommand): Promise<CommandResult>
 }
 
 /** Only the daemon serving the page can receive bookmark and credential writes. */
 export function createWebClient(transport: typeof fetch = globalThis.fetch): WebClient {
-  async function request(command?: WebCommand | PreviewCommand): Promise<unknown> {
+  async function request(command?: WebCommand | PreviewCommand | LinkCheck): Promise<unknown> {
     const headers: Record<string, string> = { 'X-Yopo': '1' }
     if (command) headers['Content-Type'] = 'application/json'
     const options: RequestInit = {
@@ -49,6 +50,13 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
     async preview<C extends PreviewCommand>(command: C): Promise<PreviewResult<C>> {
       const data = await request(command)
       if (!isPreviewResult(command,data)) throw new Error('预览数据不完整，请重新核对。')
+      return data
+    },
+    async checkLinks(command) {
+      if (command.confirmed !== true || command.ids.length < 1 || command.ids.length > 20)
+        throw new Error('请选择 1 到 20 条网址并确认访问范围。')
+      const data = await request(command)
+      if (!isLinkReport(command, data)) throw new Error('检查结果不完整，请重新核对。')
       return data
     },
     async command(command) {

@@ -2,8 +2,9 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, displayBookmarkUrl, Icon } from '@yopo/ui'
 import type { NodeRecord } from '@yopo/protocol'
 import { Empty, Heading, More, Tool } from './common'
-import { apply, bookmarkLink, formatTime, reorder, spaceIcon, visibleGroups, type Group } from './library'
+import { apply, bookmarkLink, formatTime, reorder, visibleGroups, type Group } from './library'
 import { BatchBookmarks } from './Transfer'
+import { SpaceMark } from './Spaces'
 import { useWorkspace, type Menu } from './workspace'
 
 function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: boolean }) {
@@ -247,7 +248,7 @@ export function Bookmarks() {
             <div className="row">
               <Button className="section-link link" data-act="space" data-id={group.space.id}
                 onClick={() => visit('space', group.space?.id)}>
-                <Icon name={group.space.id === index.publicSpace?.id ? 'bookmark' : spaceIcon(group.space.id)} />
+                <SpaceMark space={group.space} />
                 <span className="ellipsis">{group.space.name}</span><Icon name="arrow" />
                 {group.space.id === index.publicSpace?.id && <small>各空间可见</small>}
               </Button>

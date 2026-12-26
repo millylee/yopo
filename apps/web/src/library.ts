@@ -1,6 +1,6 @@
 import type { Change, NodeRecord, Space, SpaceSync, WebCommand, WebState } from '@yopo/protocol'
 
-export type Page = 'all' | 'space' | 'sync' | 'history' | 'trash'
+export type Page = 'all' | 'space' | 'sync' | 'history' | 'trash' | 'workspaces' | 'organize'
 export type Route = { page: Page; space?: Space; folder?: NodeRecord }
 export type Layout = 'grid' | 'list'
 
@@ -51,7 +51,9 @@ export function buildIndex({ spaces, nodes, sync, defaultSync, publicConflict, t
   const bySpace = new Map(spaces.map(s => [s.id, s]))
   // An older daemon may already have an unrelated user-created "public" ID.
   const publicSpace = !publicConflict && transferVersion === 1 ? bySpace.get('public') : undefined
-  const personal = spaces.filter(s => s !== publicSpace)
+  const personal = spaces.filter(s => s !== publicSpace && !s.archived)
+  const archived = spaces.filter(s => s !== publicSpace && s.archived)
+  const visible = spaces.filter(s=>s === publicSpace || !s.archived)
   const canTransfer = Boolean(publicSpace && personal.length)
   const byParent = new Map<string | null, NodeRecord[]>()
   const tree = new Map<string, Map<string | null, NodeRecord[]>>()
@@ -67,7 +69,7 @@ export function buildIndex({ spaces, nodes, sync, defaultSync, publicConflict, t
     }
     if (n.type === 'bookmark') {
       counts.set(n.spaceId, (counts.get(n.spaceId) ?? 0) + 1)
-      count++
+      if (!bySpace.get(n.spaceId)?.archived) count++
     }
     let space = tree.get(n.spaceId)
     if (!space) {
@@ -136,7 +138,7 @@ export function buildIndex({ spaces, nodes, sync, defaultSync, publicConflict, t
   const inherited = spaces.filter(s => config(s.id).mode === 'inherit')
   return {
     bySpace, byId, count, counts, trash, branch, parents, subtree, folders, config, inherited,
-    publicSpace, personal, canTransfer,
+    publicSpace, personal, archived, visible, canTransfer,
   }
 }
 
@@ -149,7 +151,8 @@ export type Group = { space?: Space; rows: NodeRecord[] }
 export function visibleGroups(index: Index, route: Route, search: string): Group[] {
   if (search) {
     const rows = Array.from(index.byId.values()).filter(node =>
-      node.deletedAt == null && (!route.space || node.spaceId === route.space.id) &&
+      node.deletedAt == null && !index.bySpace.get(node.spaceId)?.archived &&
+      (!route.space || node.spaceId === route.space.id) &&
       matchesSearch(node, search))
     return [{ rows }]
   }
@@ -172,11 +175,11 @@ export function parseRoute(hash: string, index: Index): Route {
   const [page, sid, fid] = hash.slice(1).split('/')
   const space = index.bySpace.get(sid)
   const folder = index.byId.get(fid)
-  if (page === 'space' && space) {
+  if (page === 'space' && space && !space.archived) {
     const inSpace = folder?.spaceId === sid && folder.type === 'folder' && folder.deletedAt == null
     return { page, space, folder: inSpace ? folder : undefined }
   }
-  if (page === 'sync' || page === 'history' || page === 'trash') return { page }
+  if (page === 'sync' || page === 'history' || page === 'trash' || page === 'workspaces' || page === 'organize') return { page }
   return { page: 'all' }
 }
 

@@ -3,6 +3,7 @@ import { BrandLogo, Button, Icon, type IconName } from '@yopo/ui'
 import { Tool } from './common'
 import { spaceIcon, type Page } from './library'
 import { useWorkspace } from './workspace'
+import { SpaceMark } from './Spaces'
 
 interface NavItemProps {
   page: Page
@@ -13,12 +14,13 @@ interface NavItemProps {
 }
 
 function NavItem({ page, label, glyph, id, count }: NavItemProps) {
-  const { route, visit } = useWorkspace()
+  const { route, visit, index } = useWorkspace()
+  const space = id ? index.bySpace.get(id) : undefined
   const active = route.page === page && route.space?.id === id
   return (
     <Button className={active ? 'navitem active' : 'navitem'} aria-current={active ? 'page' : undefined}
       data-act={page} data-id={id ?? ''} onClick={() => visit(page, id)}>
-      <Icon name={glyph} />
+      {space ? <SpaceMark space={space}/> : <Icon name={glyph} />}
       <span className="ellipsis">{label}</span>
       <span className="count">{count}</span>
     </Button>
@@ -55,6 +57,8 @@ export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
             id={s.id} count={index.counts.get(s.id) ?? 0} />)}
         </nav>
         <footer id="tools">
+          {data.spacePrefsVersion === 1 && <NavItem page="workspaces" label="空间管理" glyph="space" />}
+          <NavItem page="organize" label="整理书签" glyph="folder" />
           <NavItem page="trash" label="回收站" glyph="trash" count={index.trash.length || undefined} />
           <NavItem page="history" label="历史快照" glyph="history" />
           <NavItem page="sync" label="同步设置" glyph="sync" count={errors || undefined} />

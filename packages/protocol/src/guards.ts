@@ -1,13 +1,16 @@
 import type { NodeRecord, Space } from './library.ts'
 import type { RemoteState } from './native.ts'
-import type { CommandResult, PreviewCommand, PreviewResult, SyncConfig, WebState } from './web.ts'
+import type { CommandResult, LinkCheck, LinkReport, PreviewCommand, PreviewResult, SyncConfig, WebState } from './web.ts'
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isSpace(value: unknown): value is Space {
-  return isObject(value) && typeof value.id === 'string' && typeof value.name === 'string'
+  return isObject(value) && typeof value.id === 'string' && typeof value.name === 'string' &&
+    (value.archived === undefined || typeof value.archived === 'boolean') &&
+    (value.color === undefined || (typeof value.color === 'string' && /^(#[0-9a-f]{6})?$/i.test(value.color))) &&
+    (value.icon === undefined || typeof value.icon === 'string')
 }
 
 function isNode(value: unknown): value is NodeRecord {
@@ -39,6 +42,10 @@ function isConfig(value: unknown): value is SyncConfig {
 
 export function isWebState(value: unknown): value is WebState {
   return isObject(value) && value.ok === true && isRemoteState(value) && value.nextOffset == null &&
+    (value.locale === undefined || ['zh-CN','zh-TW','en'].some(code=>value.locale===code)) &&
+    (value.syncPaused === undefined || typeof value.syncPaused === 'boolean') &&
+    (value.spacePrefsVersion === undefined || Number.isSafeInteger(value.spacePrefsVersion)) &&
+    (value.checkLinksVersion === undefined || Number.isSafeInteger(value.checkLinksVersion)) &&
     (value.retention === undefined || (isObject(value.retention) && Number.isSafeInteger(value.retention.days))) &&
     isConfig(value.defaultSync) && Array.isArray(value.sync) &&
     value.sync.every(s => isObject(s) && typeof s.spaceId === 'string' &&
@@ -46,6 +53,15 @@ export function isWebState(value: unknown): value is WebState {
       typeof s.conflict === 'boolean' && isConfig(s)) &&
     Array.isArray(value.snapshots) && value.snapshots.every(s => isObject(s) &&
       typeof s.id === 'string' && typeof s.reason === 'string' && Number.isSafeInteger(s.createdAt))
+}
+
+export function isLinkReport(command: LinkCheck, value: unknown): value is LinkReport {
+  if (!isObject(value) || value.ok !== true || !Array.isArray(value.results)) return false
+  const expected = new Set(command.ids)
+  return command.ids.length === expected.size && value.results.length === expected.size &&
+    value.results.every(row => isObject(row) && typeof row.id === 'string' && expected.delete(row.id) &&
+      ['ok','broken','unknown','skipped'].some(status => status === row.status) &&
+      (row.code == null || Number.isSafeInteger(row.code)) && (row.reason == null || typeof row.reason === 'string'))
 }
 
 export function isPreviewResult<C extends PreviewCommand>(cmd: C, value: unknown): value is PreviewResult<C> {

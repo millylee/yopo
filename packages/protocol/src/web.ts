@@ -30,6 +30,10 @@ export interface SnapshotInfo {
 }
 
 export interface WebState {
+  spacePrefsVersion?: number
+  checkLinksVersion?: number
+  locale?: 'zh-CN' | 'zh-TW' | 'en'
+  syncPaused?: boolean
   retention?: {days: number}
   transferVersion?: number
   publicConflict?: boolean
@@ -43,6 +47,18 @@ export interface WebState {
 }
 
 export type Resolution = 'local' | 'remote'
+
+export interface LinkCheck {
+  action: 'checkLinks'
+  ids: string[]
+  revision: number
+  confirmed: true
+}
+
+export interface LinkReport {
+  ok: true
+  results: { id: string; status: 'ok' | 'broken' | 'unknown' | 'skipped'; code?: number; reason?: string }[]
+}
 
 export interface RestorePreview {
   ok: true
@@ -108,6 +124,9 @@ export interface Credentials {
 
 export type WebCommand =
   | Omit<ApplyRequest, 'wake'>
+  | { action:'preferences'; locale?:WebState['locale']; syncPaused?:boolean }
+  | { action:'spacePrefs'; spaceId:string; revision:number; name?:string; icon?:string; color?:string;
+      archived?:boolean; confirmed?:true; order?:string[] }
   | { action: 'space'; space: Space; localOnly?: boolean }
   | { action: 'snapshot' }
   | { action: 'restore'; snapshotId: string; revision: number }

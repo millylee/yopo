@@ -13,6 +13,8 @@ function unchanged(previous: WebState | null, incoming: WebState) {
   return previous?.revision === incoming.revision &&
     previous.publicConflict === incoming.publicConflict && previous.transferVersion === incoming.transferVersion &&
     previous.retention?.days === incoming.retention?.days &&
+    previous.locale === incoming.locale && previous.syncPaused === incoming.syncPaused &&
+    previous.spacePrefsVersion === incoming.spacePrefsVersion && previous.checkLinksVersion === incoming.checkLinksVersion &&
     JSON.stringify(previous.spaces) === JSON.stringify(incoming.spaces) &&
     JSON.stringify(previous.defaultSync) === JSON.stringify(incoming.defaultSync) &&
     JSON.stringify(previous.sync) === JSON.stringify(incoming.sync) &&
@@ -113,5 +115,6 @@ export function useLibrary(paused: boolean) {
     }
   }
 
-  return { data, connectionError, toast, busy, notify, submit, run, copy, refresh, preview: client.preview }
+  return { data, connectionError, toast, busy, notify, submit, run, copy, refresh,
+    preview: client.preview, checkLinks: client.checkLinks }
 }

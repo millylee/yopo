@@ -5,6 +5,7 @@ import { apply, bookmarkURL, hasBookmarkUserInfo } from './library'
 import { StorageEditor } from './Storage'
 import { TransferEditor } from './Transfer'
 import { CleanupEditor, ConflictEditor, RemoteCopyEditor, RestoreEditor } from './Recovery'
+import { Appearance } from './Spaces'
 import { useWorkspace, type Editor } from './workspace'
 
 function SpaceEditor({ before }: { before?: Space }) {
@@ -20,15 +21,23 @@ function SpaceEditor({ before }: { before?: Space }) {
     if (index.publicSpace && (id === index.publicSpace.id || name === index.publicSpace.name))
       throw new Error('公共空间是内置空间，请使用其他名称和 ID。')
     if (!before && index.bySpace.has(id)) throw new Error('此 ID 已存在，请在同步设置中选择对应空间。')
-    const command: WebCommand = { action: 'space', space: { id, name } }
+    const prefs = data.spacePrefsVersion === 1
+    const style = prefs ? {color:field(form,'color'),icon:field(form,'icon')} : {}
+    if (Array.from(style.icon || '').length > 16) throw new Error('图标最多 16 个字符。')
+    if (before && prefs) return {
+      command: {action:'spacePrefs' as const,spaceId:id,revision:data.revision,name,...style},
+      success:'空间设置已保存',
+    }
+    const command: WebCommand = { action: 'space', space: { id, name, ...style } }
     // A space recovered by ID must not join a different shared library on creation.
     if (!before && (custom || form.has('localOnly'))) command.localOnly = true
     const success = before ? '空间已重命名' : custom ? '已在本机创建，请单独配置存储。' : '空间已创建'
     return { command, success, after: () => visit('space', id) }
   }
   return (
-    <Dialog title={before ? '重命名空间' : '新建空间'} save={before ? '保存' : '创建空间'} prepare={prepare}>
+    <Dialog title={before ? data.spacePrefsVersion === 1 ? '编辑空间' : '重命名空间' : '新建空间'} save={before ? '保存' : '创建空间'} prepare={prepare}>
       <label>空间名称<input required name="name" maxLength={80} placeholder="例如 学习" defaultValue={before?.name} /></label>
+      {data.spacePrefsVersion === 1 && <Appearance space={before}/>}
       {before ? <small>空间 ID　{before.id}</small> : (
         <>
           <div>
@@ -50,7 +59,7 @@ function SpaceEditor({ before }: { before?: Space }) {
 }
 
 function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
-  const { data, index, visit } = useWorkspace()
+  const { index, visit } = useWorkspace()
   const { before, type } = editor
   const folder = type === 'folder'
   const entity = folder ? '文件夹' : '书签'
@@ -98,7 +107,7 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
             setSpaceId(e.target.value)
             setParent('')
           }}>
-            {data.spaces.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}
+            {index.visible.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}
