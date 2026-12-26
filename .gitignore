@@ -1,0 +1,21 @@
+/target/
+/work/
+/dist/
+/debug.log
+/apps/extension/debug.log
+__pycache__/
+**/node_modules/
+**/.wxt/
+**/.output/
+**/web-ext-artifacts/
+# Stable unpacked Chrome entry point; restored by pnpm build, no bundled JS in Git.
+/apps/extension/manifest.json
+/apps/extension/popup.html
+/apps/extension/background.js
+/apps/extension/chunks/
+/apps/extension/assets/
+/apps/extension/icons/
+.env
+*.db
+*.db-*
+.DS_Store
