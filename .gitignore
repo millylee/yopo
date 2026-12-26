@@ -11,6 +11,7 @@ __pycache__/
 # Stable unpacked Chrome entry point; restored by pnpm build, no bundled JS in Git.
 /apps/extension/manifest.json
 /apps/extension/popup.html
+/apps/extension/manage.html
 /apps/extension/background.js
 /apps/extension/chunks/
 /apps/extension/assets/

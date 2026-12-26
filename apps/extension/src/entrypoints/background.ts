@@ -3,7 +3,13 @@ import { browser } from 'wxt/browser'
 import { Bridge } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { badge, nativeWatcher, send, storage } from '../adapters/runtime'
-import type { PopupRequest, PopupResult, PopupResponse, Status } from '@yopo/protocol'
+import {
+  PUBLIC_SPACE,
+  type ManagerRequest,
+  type PopupRequest,
+  type PopupResult,
+  type Status,
+} from '@yopo/protocol'
 
 const alarm = 'yopo-reconcile'
 type Request = PopupRequest | { cmd: 'event' }
@@ -11,6 +17,9 @@ type Request = PopupRequest | { cmd: 'event' }
 async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
   const {
     binding: b,
+    publicConflict,
+    transferVersion,
+    transferJob,
     lastSync,
     outbox,
     problem,
@@ -24,6 +33,9 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
   } = await storage.get([
     'binding',
     'lastSync',
+    'publicConflict',
+    'transferVersion',
+    'transferJob',
     'outbox',
     'problem',
     'missing',
@@ -39,12 +51,18 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
     scope: b?.scope ?? 'local',
     spaces: b?.spaces,
     scopeIssue,
+    publicConflict,
+    publicCount:
+      transferVersion === 1 && !publicConflict
+        ? [...(b?.links ?? []), ...(b?.peer?.links ?? [])].filter((l) => l.node.spaceId === PUBLIC_SPACE)
+            .length
+        : undefined,
     fixedCount: (b?.fixed.length ?? 0) + (b?.peer?.fixed.length ?? 0),
     unified: !!b?.peer,
     accountOffline: !!b?.accountOffline,
     newSpaces: (available ?? []).filter((s) => !b?.spaces.some((p) => p.id === s.id)),
     count: (b?.links.length ?? 0) + (b?.peer?.links.length ?? 0),
-    pending: outbox?.length ?? 0,
+    pending: (outbox?.length ?? 0) + (transferJob ? 1 : 0),
     lastSync,
     problem,
     paused: paused || !!joinJob || !!attachJob,
@@ -168,12 +186,29 @@ export default defineBackground(() => {
   }
 
   // Register synchronously for MV3 worker and Firefox event-page wakeups.
-  browser.runtime.onMessage.addListener((message: PopupRequest, sender, respond) => {
-    if (sender.id !== browser.runtime.id || sender.url !== browser.runtime.getURL('/popup.html')) return false
-    const reply = (data: PopupResponse) => respond(data)
-    enqueue(() => run(message)).then(
-      (result) => reply({ result }),
-      (error) => reply({ error: error.message }),
+  async function manage(message: ManagerRequest) {
+    if (message.cmd === 'manager') return bridge.manager()
+    if (message.cmd === 'planMove') return bridge.planMove(message.ids, message.destination, message.stamp)
+    if (message.cmd !== 'applyMove') throw new Error('未知的管理请求。')
+    const result = await bridge.applyMove(message.token, message.confirmed)
+    await storage.set({ problem: null })
+    await badge('')
+    await watcher.start()
+    return result
+  }
+  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest, sender, respond) => {
+    if (sender.id !== browser.runtime.id) return false
+    const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
+    if (!fromManager && sender.url !== browser.runtime.getURL('/popup.html')) return false
+    const action = async () => {
+      if (message.cmd === 'manager' || message.cmd === 'planMove' || message.cmd === 'applyMove') {
+        if (fromManager) return manage(message)
+      } else if (!fromManager) return run(message)
+      throw new Error('请求来源无效。')
+    }
+    enqueue(action).then(
+      (result) => respond({ result }),
+      (error) => respond({ error: error.message }),
     )
     return true
   })

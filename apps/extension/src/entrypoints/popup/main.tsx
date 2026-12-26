@@ -64,7 +64,7 @@ async function exportBackup() {
   // Keep the existing profile export format. No data leaves the browser.
   const backup = await browser.storage.local.get([
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
-    'migrationBackup', 'migrationJob', 'fixedBackup',
+    'migrationBackup', 'migrationJob', 'fixedBackup', 'transferBackup', 'transferJob',
     'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot',
   ]);
   const link = document.createElement('a');
@@ -149,6 +149,11 @@ function App() {
 
   const error = problem || (screen.kind === 'manage' && !screen.state.scopeIssue && screen.state.problem);
   const onExport = () => exportBackup().catch(e => setProblem(errorText(e)));
+  const onManage = () => {
+    const url = new URL('/manage.html', browser.runtime.getURL('/')).href;
+    void browser.tabs.create({ url })
+      .catch(e => setProblem(errorText(e)));
+  };
   return (
     <>
       <header inert={pending !== null}>
@@ -172,7 +177,7 @@ function App() {
           )}
           {screen.kind === 'manage' && (migration && screen.state.scopeIssue?.canMigrate
             ? <LocalMigration key={migration.token} preview={migration} send={send} onExport={onExport} />
-            : <Manage state={screen.state} send={send} migrated={migrated} onExport={onExport} />)}
+            : <Manage state={screen.state} send={send} migrated={migrated} onExport={onExport} onManage={onManage} />)}
         </div>
       </main>
     </>

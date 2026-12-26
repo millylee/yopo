@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
+import {readdir, readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -31,11 +31,21 @@ export async function verifyBuild(target) {
     assert.deepEqual(manifest.background.scripts,['background.js'])
     assert.equal(manifest.background.service_worker,undefined)
   }
-  const html = await readFile(join(path,'popup.html'),'utf8')
-  const assets = [...html.matchAll(/(?:src|href)="\/((?:chunks|assets)\/[\w.-]+)"/g)].map(m=>m[1])
-  assert(assets.some(n=>n.endsWith('.js')) && assets.some(n=>n.endsWith('.css')))
+  const assets = new Set()
+  for (const page of ['popup.html','manage.html']) {
+    const html = await readFile(join(path,page),'utf8')
+    const links = [...html.matchAll(/(?:src|href)="\/((?:chunks|assets)\/[\w.-]+)"/g)].map(m=>m[1])
+    assert(links.some(n=>n.endsWith('.js')) && links.some(n=>n.endsWith('.css')),page)
+    for (const asset of links) assets.add(asset)
+  }
+  // Include transitive React/WXT imports as well as each entry's direct assets.
+  for (const dir of ['assets','chunks']) {
+    for (const file of await readdir(join(path,dir))) {
+      if (/^[\w.-]+\.(js|css|png|svg)$/.test(file)) assets.add(dir+'/'+file)
+    }
+  }
   const files = [...assets, 'icons/yopo.svg', 'icons/yopo-dark.svg',
-    ...[16,32,48,128].map(size=>`icons/${size}.png`), 'background.js', 'popup.html', 'manifest.json']
+    ...[16,32,48,128].map(size=>`icons/${size}.png`), 'background.js', 'popup.html', 'manage.html', 'manifest.json']
   for (const name of files) assert((await readFile(join(path,name))).length>0, name)
   return {path,files}
 }

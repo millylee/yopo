@@ -102,7 +102,14 @@ input { width: 15px; height: 15px; margin: 0; accent-color: #7045df; flex: none;
 #source-available { display: grid; gap: 8px; }
 #source-available p { margin: 0; color: inherit; }
 #source-available button { padding: 6px 12px; font-size: 13px; min-height: 32px; }
-#setup .entry-note { font-size: 12px; margin-bottom: 8px; }
+.entry-note { font-size: 12px; margin-bottom: 8px; }
+#management {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin-bottom: 10px; padding: 9px 10px 9px 13px; border-radius: 13px;
+  color: var(--accent); background: var(--tint); font-size: 13px; font-weight: 550;
+}
+#open-manager { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; min-height: 32px; }
+#open-manager svg { width: 16px; height: 16px; }
 select { display: block; padding: 7px; width: 100%; margin: 4px 0 10px; }
 select:disabled { opacity: 1; cursor: default; }
 .items { overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 13px; margin-bottom: 12px; }

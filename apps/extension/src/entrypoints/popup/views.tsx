@@ -1,4 +1,4 @@
-import { Button } from '@yopo/ui';
+import { Button, Icon } from '@yopo/ui';
 import { useState } from 'react';
 import type { MigrationPreview, PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
@@ -90,7 +90,7 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           </Button>}
       </div>
       {items.length > 0
-        ? <p className="entry-note">未勾选项固定在栏内，Yopo 只在本机备份，不上传。勾选文件夹会导入全部子项。</p>
+        ? <p className="entry-note">勾选文件夹会导入全部子项。未勾选项只固定在栏内，Yopo 不上传。可稍后从“管理书签”中选中并转到公共空间。</p>
         : <p className="entry-note">当前没有需要导入的书签。</p>}
       <div id="entries" className="items">
         {items.map(item => (
@@ -215,7 +215,9 @@ export function LocalMigration({ preview, send, onExport }: RecoveryActions & { 
   );
 }
 
-export function Manage({ state, send, onExport, migrated }: RecoveryActions & { state: Status; migrated: boolean }) {
+export function Manage({ state, send, onExport, onManage, migrated }: RecoveryActions & {
+  state: Status; migrated: boolean; onManage: () => void;
+}) {
   const { spaces = [], newSpaces, active, scope, count, fixedCount, pending, job, paused, missing, lastSync, scopeIssue } = state;
   const blocked = Boolean(scopeIssue);
   const choices = [...spaces, ...newSpaces];
@@ -230,7 +232,7 @@ export function Manage({ state, send, onExport, migrated }: RecoveryActions & { 
     <section id="manage">
       <div className="row caption">
         <h1>书签栏空间</h1>
-        <small id="count">{count ?? 0} 个托管条目{fixedCount != null && ' · ' + fixedCount + ' 个固定项'}</small>
+        <small id="count">{count ?? 0} 个托管条目{fixedCount != null && ' · ' + fixedCount + ' 个旧固定项'}</small>
       </div>
       <p id="bound-scope">{state.unified ? '本机和账户书签' : sourceLabel[scope]}
         {(scope === 'account' || state.unified) && !blocked && !state.accountOffline && ' · 切换可能同步到其他设备'}
@@ -256,6 +258,15 @@ export function Manage({ state, send, onExport, migrated }: RecoveryActions & { 
           已改用本机书签，仍处于暂停状态。核对书签后，请手动点击“继续”同步托管条目。
         </div>
       )}
+      <div id="management">
+        <span id="public-count">{state.publicConflict ? '公共空间待核对' :
+          state.publicCount == null ? '公共空间 · 待连接新版服务' : '公共空间 · ' + state.publicCount + ' 项'}</span>
+        <Button id="open-manager" onClick={onManage}><Icon name="folder" />管理书签</Button>
+      </div>
+      {blocked
+        ? <p className="entry-note">请先核对原书签来源，确认目录可用后再整理。</p>
+        : paused ? <p className="entry-note">暂停期间可查看书签，继续同步后才能移动。</p>
+        : !!fixedCount && <p className="entry-note">旧固定项尚未共享。点「管理书签」选择要转入公共空间的内容。</p>}
       <div id="spaces" className="items">
         {choices.map(s => {
           const current = active === s.id;
