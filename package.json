@@ -1,0 +1,15 @@
+{
+  "name": "yopo-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.11.1",
+  "engines": { "node": ">=22.14" },
+  "scripts": {
+    "build": "pnpm --filter @yopo/extension build && pnpm stage:chrome",
+    "build:all": "pnpm --filter @yopo/extension build:all && pnpm verify:builds && pnpm stage:chrome",
+    "verify:builds": "node scripts/verify-builds.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:daemon": "node --test tests/daemon.test.mjs",
+    "stage:chrome": "node scripts/stage-chrome.mjs"
+  }
+}

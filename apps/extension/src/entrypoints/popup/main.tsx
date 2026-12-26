@@ -1,0 +1,163 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { browser } from 'wxt/browser';
+import type { PopupRequest, PopupResponse, PopupResult, Preview, Status } from '../../protocol';
+import { Manage, Setup, Welcome } from './views';
+import './style.css';
+
+type Screen =
+  | { kind: 'welcome' }
+  | { kind: 'setup'; preview: Preview }
+  | { kind: 'manage'; state: Status };
+
+async function readStatus(): Promise<PopupResponse | undefined> {
+  // On an unpacked extension upgrade Chromium may still be replacing the worker.
+  // Bound this read-only handshake. Mutations must never be replayed by the UI.
+  for (const timeout of [1800, 5000]) {
+    let timer: number | undefined;
+    try {
+      const response = await Promise.race([
+        browser.runtime.sendMessage({cmd: 'status'}).catch(() => undefined),
+        new Promise<undefined>(done => { timer = window.setTimeout(done, timeout); }),
+      ]);
+      if (response) return response;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+async function request(message: PopupRequest): Promise<PopupResult> {
+  const reply: PopupResponse | undefined = message.cmd === 'status'
+    ? await readStatus() : await browser.runtime.sendMessage(message);
+  if (!reply) throw new Error('扩展后台未响应，请重新打开 Yopo。');
+  if ('error' in reply) throw new Error(reply.error);
+  return reply.result;
+}
+
+function isPreview(data: PopupResult): data is Preview {
+  return 'token' in data && typeof data.token === 'string' && Array.isArray(data.choices);
+}
+
+function isStatus(data: PopupResult): data is Status {
+  return 'pending' in data && Array.isArray(data.missing);
+}
+
+function statusScreen(data: PopupResult): Screen {
+  if (!isStatus(data)) throw new Error('无法读取书签状态。');
+  return data.active ? { kind: 'manage', state: data } : { kind: 'welcome' };
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : '操作未完成，请重试。';
+}
+
+async function exportBackup() {
+  // Keep the existing profile export format. No data leaves the browser.
+  const backup = await browser.storage.local.get([
+    'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
+  ]);
+  const link = document.createElement('a');
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  link.href = URL.createObjectURL(blob);
+  link.download = 'yopo-profile-' + Date.now() + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+function App() {
+  const [screen, setScreen] = useState<Screen>({ kind: 'welcome' });
+  const [pending, setPending] = useState<PopupRequest['cmd'] | null>('status');
+  const [problem, setProblem] = useState('');
+  const inFlight = useRef(false);
+
+  const send = useCallback(async (message: PopupRequest) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(message.cmd);
+    setProblem('');
+    try {
+      const data = await request(message);
+      if (message.cmd === 'open') return;
+      if (message.cmd === 'preview') {
+        if (!isPreview(data)) throw new Error('预览已失效，请重新连接。');
+        setScreen({ kind: 'setup', preview: data });
+      } else {
+        setScreen(statusScreen(data));
+      }
+    } catch (error) {
+      // A failed command may still have recorded an outbox entry or a switch job.
+      if (message.cmd !== 'status' && message.cmd !== 'open') {
+        const latest = await request({ cmd: 'status' }).then(statusScreen).catch(() => null);
+        if (latest) setScreen(latest);
+      }
+      setProblem(errorText(error));
+    } finally {
+      setPending(null);
+      inFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => { void send({ cmd: 'status' }); }, [send]);
+
+  // Reflect local queue updates while the user keeps this popup open. Never
+  // replace an import preview or interrupt an in-progress interactive request.
+  useEffect(() => {
+    if (screen.kind !== 'manage' || pending) return;
+    let live = true;
+    let timer: number | undefined;
+    const changed = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        try {
+          const next = statusScreen(await request({ cmd: 'status' }));
+          if (live && !inFlight.current) setScreen(next);
+        } catch (error) {
+          if (live && !inFlight.current) setProblem(errorText(error));
+        }
+      }, 200);
+    };
+    browser.storage.onChanged.addListener(changed);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      browser.storage.onChanged.removeListener(changed);
+    };
+  }, [screen.kind, pending]);
+
+  const error = problem || (screen.kind === 'manage' && screen.state.problem);
+  return (
+    <>
+      <header inert={pending !== null}>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcSet="/icons/yopo-dark.svg" />
+          <img src="/icons/yopo.svg" width="99" alt="Yopo" />
+        </picture>
+        <button id="open" className="text" onClick={() => send({ cmd: 'open' })}>
+          打开导航页 <span aria-hidden="true">↗</span>
+        </button>
+      </header>
+      <main>
+        <div id="error" role="alert" hidden={!error}>{error}</div>
+        <div id="loading" role="status" hidden={pending === null}>
+          {pending === 'status' ? '读取中…' : pending === 'preview' ? '正在预览书签…' :
+            pending === 'open' ? '正在打开导航页…' : '处理中，请勿移动书签…'}
+        </div>
+        <div inert={pending !== null}>
+          {screen.kind === 'welcome' && pending !== 'status' && <Welcome send={send} />}
+          {screen.kind === 'setup' && (
+            <Setup key={screen.preview.token} preview={screen.preview} send={send} />
+          )}
+          {screen.kind === 'manage' && (
+            <Manage state={screen.state} send={send}
+              onExport={() => exportBackup().catch(e => setProblem(errorText(e)))} />
+          )}
+        </div>
+      </main>
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<App />);
