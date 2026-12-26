@@ -65,6 +65,7 @@ async function exportBackup() {
   const backup = await browser.storage.local.get([
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
     'migrationBackup', 'migrationJob', 'fixedBackup',
+    'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot',
   ]);
   const link = document.createElement('a');
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -97,8 +98,10 @@ function App() {
       if (message.cmd === 'previewLocal') {
         if (!isMigrationPreview(data)) throw new Error('迁移预览已失效，请重新检查书签目录。');
         setMigration(data);
-      } else if (message.cmd === 'preview') {
-        if (!isPreview(data)) throw new Error('预览已失效，请重新连接。');
+      } else if (message.cmd === 'preview' || message.cmd === 'previewAdditional') {
+        if (!isPreview(data) || Boolean(data.joining) !== (message.cmd === 'previewAdditional')) {
+          throw new Error('预览已失效，请重新连接。');
+        }
         setScreen({ kind: 'setup', preview: data });
       } else {
         setScreen(statusScreen(data));
@@ -158,7 +161,8 @@ function App() {
         <div id="error" role="alert" hidden={!error}>{error}</div>
         <div id="loading" role="status" hidden={pending === null}>
           {pending === 'status' ? '读取中…' : pending === 'previewLocal' ? '正在核对本机书签和备份…' :
-            pending === 'migrateLocal' ? '正在迁移，请勿移动书签…' : pending === 'preview' ? '正在预览书签…' :
+            pending === 'migrateLocal' ? '正在迁移，请勿移动书签…' :
+            pending === 'preview' || pending === 'previewAdditional' ? '正在预览书签…' :
             pending === 'open' ? '正在打开导航页…' : '处理中，请勿移动书签…'}
         </div>
         <div inert={pending !== null}>
