@@ -61,6 +61,14 @@ function profile(t, executable=exe) {
     }
   }
 }
+test('installer handshake proves host registration without starting a daemon or creating a library', t=>{
+  const a=profile(t)
+  const result=a.native({action:'hostInfo'})
+  assert.equal(result.ok,true)
+  assert.match(result.hostVersion,/^\d+\.\d+\.\d+/)
+  for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
+})
+
 function bookmark(id,spaceId='work'){
   return {id,spaceId,title:id,url:'https://example.com/',parentId:null,sort:10,type:'bookmark',deletedAt:null}
 }

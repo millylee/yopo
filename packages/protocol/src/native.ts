@@ -62,6 +62,7 @@ export interface BackupRequest {
 }
 
 export type NativeRequest =
+  | { action: 'hostInfo' }
   | { action: 'open' }
   | { action: 'state'; offset: number; wake: boolean }
   | { action: 'watch'; revision: number; wake: boolean }
@@ -80,6 +81,7 @@ export interface RemoteState {
 
 export type NativeResponse =
   | { ok: false; error: string }
+  | { ok: true; hostVersion: string }
   | { ok: true; url: string }
   | { ok: true; status: 'committed' | 'queued'; revision?: number }
   | ({ ok: true } & RemoteState)

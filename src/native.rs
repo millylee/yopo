@@ -163,6 +163,11 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     let wake_allowed =
         req.as_object_mut().context("消息格式无效")?.remove("wake") != Some(json!(false));
     let action = req["action"].as_str().unwrap_or_default();
+    // The setup check only proves that the browser can launch this Host.
+    // Never wake the daemon, read the library, or trigger a sync for it.
+    if action == "hostInfo" {
+        return Ok(json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION")}));
+    }
     ensure!(
         matches!(action, "state" | "open" | "apply" | "backup" | "watch"),
         "未知消息"

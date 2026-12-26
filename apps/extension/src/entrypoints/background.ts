@@ -102,6 +102,10 @@ export default defineBackground(() => {
   async function run(message: Request): Promise<PopupResult> {
     try {
       if (message.cmd === 'status') return await status()
+      if (message.cmd === 'checkHost') {
+        const { hostVersion } = await bridge.native({ action: 'hostInfo' })
+        return { hostVersion }
+      }
       if (message.cmd === 'open') {
         const url = new URL((await bridge.native({ action: 'open' })).url)
         if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
@@ -169,7 +173,7 @@ export default defineBackground(() => {
     } catch (error) {
       if (message.cmd === 'resume' || message.cmd === 'migrateLocal') await storage.set({ paused: true })
       if (message.cmd === 'event' && (await bridge.checkSource())) return await status()
-      if (!['preview', 'open', 'status'].includes(message.cmd)) {
+      if (!['preview', 'open', 'status', 'checkHost'].includes(message.cmd)) {
         await storage.set({ problem: error instanceof Error ? error.message : String(error) })
         await badge('!')
       }

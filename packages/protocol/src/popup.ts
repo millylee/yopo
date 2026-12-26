@@ -66,6 +66,7 @@ export interface BindRequest extends BindOptions {
 }
 
 export type PopupRequest =
+  | { cmd: 'checkHost' }
   | { cmd: 'status' }
   | { cmd: 'open' }
   | { cmd: 'preview'; scope?: Scope }
@@ -80,5 +81,5 @@ export type PopupRequest =
   | { cmd: 'migrateLocal'; token: string; confirmed: true }
   | { cmd: 'resume' };
 
-export type PopupResult = Status | Preview | MigrationPreview | Record<string, never>;
+export type PopupResult = Status | Preview | MigrationPreview | {hostVersion: string} | Record<string, never>;
 export type PopupResponse = { result: PopupResult } | { error: string };

@@ -65,7 +65,7 @@ async function exportBackup() {
   const backup = await browser.storage.local.get([
     'initialBackup', 'switchBackup', 'projectionBackup', 'binding', 'outbox', 'job', 'progress',
     'migrationBackup', 'migrationJob', 'fixedBackup', 'transferBackup', 'transferJob',
-    'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot',
+    'unifiedBackup', 'sourceBackup', 'joinJob', 'attachJob', 'sourceSnapshot', 'privateIndex',
   ]);
   const link = document.createElement('a');
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -83,6 +83,7 @@ function App() {
   const [migrated, setMigrated] = useState(false);
   const [pending, setPending] = useState<PopupRequest['cmd'] | null>('status');
   const [problem, setProblem] = useState('');
+  const [hostVersion, setHostVersion] = useState('');
   const inFlight = useRef(false);
 
   const send = useCallback(async (message: PopupRequest) => {
@@ -90,10 +91,16 @@ function App() {
     inFlight.current = true;
     setPending(message.cmd);
     setProblem('');
+    if (message.cmd === 'checkHost') setHostVersion('');
     // Never reuse approval after a cancelled, failed or interrupted migration.
     if (message.cmd === 'status' || message.cmd === 'migrateLocal') setMigration(null);
     try {
       const data = await request(message);
+      if (message.cmd === 'checkHost') {
+        if (!('hostVersion' in data) || !data.hostVersion) throw new Error('本机程序未返回版本号。');
+        setHostVersion(data.hostVersion);
+        return;
+      }
       if (message.cmd === 'open') return;
       if (message.cmd === 'previewLocal') {
         if (!isMigrationPreview(data)) throw new Error('迁移预览已失效，请重新检查书签目录。');
@@ -109,11 +116,13 @@ function App() {
       }
     } catch (error) {
       // A failed command may still have recorded an outbox entry or a switch job.
-      if (message.cmd !== 'status' && message.cmd !== 'open') {
+      if (!['status', 'open', 'checkHost'].includes(message.cmd)) {
         const latest = await request({ cmd: 'status' }).then(statusScreen).catch(() => null);
         if (latest) setScreen(latest);
       }
-      setProblem(errorText(error));
+      setProblem(message.cmd === 'checkHost'
+        ? '未能连接新版 Yopo。请检查安装时是否选中了此浏览器，旧版用户请按升级说明核对注册路径。'
+        : errorText(error));
     } finally {
       setPending(null);
       inFlight.current = false;
@@ -165,13 +174,14 @@ function App() {
       <main>
         <div id="error" role="alert" hidden={!error}>{error}</div>
         <div id="loading" role="status" hidden={pending === null}>
-          {pending === 'status' ? '读取中…' : pending === 'previewLocal' ? '正在核对本机书签和备份…' :
+          {pending === 'status' ? '读取中…' : pending === 'checkHost' ? '正在检测本机连接…' :
+            pending === 'previewLocal' ? '正在核对本机书签和备份…' :
             pending === 'migrateLocal' ? '正在迁移，请勿移动书签…' :
             pending === 'preview' || pending === 'previewAdditional' ? '正在预览书签…' :
             pending === 'open' ? '正在打开导航页…' : '处理中，请勿移动书签…'}
         </div>
         <div inert={pending !== null}>
-          {screen.kind === 'welcome' && pending !== 'status' && <Welcome send={send} />}
+          {screen.kind === 'welcome' && pending !== 'status' && <Welcome send={send} hostVersion={hostVersion} />}
           {screen.kind === 'setup' && (
             <Setup key={screen.preview.token} preview={screen.preview} send={send} />
           )}

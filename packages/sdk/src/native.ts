@@ -7,6 +7,7 @@ export class NativeRejection extends Error {}
 
 /** Transport is supplied by the extension. No browser globals in the shared client. */
 export function createNativeClient(send: (request: NativeRequest) => Promise<unknown>) {
+  function request(message: { action: 'hostInfo' }): Promise<{ ok: true; hostVersion: string }>
   function request(message: { action: 'open' }): Promise<{ ok: true; url: string }>
   function request(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
   function request(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
@@ -18,6 +19,8 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
       throw new Failure(isObject(data) && typeof data.error === 'string'
         ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
     }
+    if (message.action === 'hostInfo' && typeof data.hostVersion !== 'string')
+      throw new Error('请检查 Yopo 本机程序是否已升级。')
     if (message.action === 'open' && typeof data.url !== 'string') throw new Error('未返回本机导航地址。')
     if (message.action === 'state' && !isRemoteState(data)) throw new Error('书签数据格式无效，已暂停。')
     if (message.action === 'apply' && data.status !== 'queued' && data.status !== 'committed')

@@ -16,7 +16,7 @@ const shortLabel: Record<Scope, string> = {
   firefox: 'Firefox',
 };
 
-export function Welcome({ send }: Actions) {
+export function Welcome({ send, hostVersion }: Actions & { hostVersion: string }) {
   return (
     <section id="welcome">
       <div className="hero" aria-hidden="true">
@@ -27,7 +27,13 @@ export function Welcome({ send }: Actions) {
       <Button id="preview" className="primary" onClick={() => send({ cmd: 'preview' })}>
         连接服务并预览
       </Button>
-      <small>首次使用需注册本机 Yopo 服务。预览不会修改书签。</small>
+      <small>预览不会修改书签。</small>
+      <div id="host-check">
+        <span role="status">{hostVersion ? '已连接本机程序 ' + hostVersion : '已安装 Yopo 本机程序？'}</span>
+        <Button id="check-host" className="text" onClick={() => send({ cmd: 'checkHost' })}>
+          {hostVersion ? '重新检测' : '检测连接'}
+        </Button>
+      </div>
     </section>
   );
 }

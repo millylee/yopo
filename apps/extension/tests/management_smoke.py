@@ -258,6 +258,9 @@ def exercise(work):
     assert (extension / "manage.html").exists(), "Rebuild the Chrome extension before running this test"
     with daemon(work) as host, sync_playwright() as pw:
         with profile(pw, work / "profile-one", extension, host) as one:
+            one.click("#check-host")
+            expect(one.popup.locator("#host-check")).to_contain_text("已连接本机程序")
+            assert not host({"action": "state"})["nodes"]
             one.seed()
             one.bind(first=True)
             assert [n["title"] for n in host({"action": "state"})["nodes"]] == ["Work"]
