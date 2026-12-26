@@ -3,6 +3,13 @@ PRAGMA synchronous=FULL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS spaces(id TEXT PRIMARY KEY,name TEXT NOT NULL);
 INSERT OR IGNORE INTO spaces VALUES ('work','工作'),('home','家庭');
+-- Keep the original two-column table compatible with existing clients.
+-- Order, icon, accent and visibility are local to this Yopo installation.
+CREATE TABLE IF NOT EXISTS space_preferences(
+ space_id TEXT PRIMARY KEY REFERENCES spaces(id),position INTEGER,
+ icon TEXT NOT NULL DEFAULT '',color TEXT NOT NULL DEFAULT '',
+ archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS nodes(
  id TEXT PRIMARY KEY,space_id TEXT NOT NULL REFERENCES spaces(id),
  parent_id TEXT REFERENCES nodes(id) DEFERRABLE INITIALLY DEFERRED,

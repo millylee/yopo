@@ -123,6 +123,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":true})
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
+        "checkLinks" if !ipc => crate::links::inspect(&app, &msg).await?,
         "previewRestore" if !ipc => store::command(&mut *app.db()?, &msg, false)?,
         "previewCleanup" | "cleanup" if !ipc => store::maintenance(&app, &msg)?,
         "configure" | "sync" | "configureDefault" | "syncDefault" | "prepareNutstore"
@@ -156,6 +157,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         let (locale, paused) = app.preferences()?;
         v["locale"] = json!(locale.id());
         v["syncPaused"] = json!(paused);
+        v["checkLinksVersion"] = json!(1);
     }
     if ipc {
         v["url"] = json!(app.session.url())

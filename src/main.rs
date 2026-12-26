@@ -1,3 +1,4 @@
+mod links;
 mod model;
 mod native;
 mod preferences;
@@ -31,6 +32,7 @@ pub struct App {
     dir: PathBuf,
     db: Mutex<Connection>,
     sync_lock: tokio::sync::Mutex<()>,
+    link_check: tokio::sync::Mutex<()>,
     session: Session,
     stop: tokio::sync::Notify,
     changed: tokio::sync::Notify,
@@ -47,6 +49,7 @@ impl App {
             dir: dir.to_path_buf(),
             db: Mutex::new(db),
             sync_lock: tokio::sync::Mutex::new(()),
+            link_check: tokio::sync::Mutex::new(()),
             session: Session {
                 port,
                 key: format!("{}{}", store::uuid(), store::uuid()),

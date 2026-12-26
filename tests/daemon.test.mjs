@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
@@ -1027,3 +1027,167 @@ for(const kind of ['webdav','s3']){
       assert(state.snapshots.some(s=>s.reason==='清理远端副本前'))
     })
 }
+
+test('workspace appearance, precise ordering and reversible archiving preserve mappings and reject stale decisions',async t=>{
+  const a=profile(t)
+  await a.start()
+  const first=await a.send()
+  assert.equal(first.spacePrefsVersion,1)
+  const prefs=(spaceId,data,revision)=>({action:'spacePrefs',spaceId,revision,...data})
+  const update=async(spaceId,data)=>a.send(prefs(spaceId,data,(await a.send()).revision))
+  const invalid=async(spaceId,data)=>{
+    const before=await a.send()
+    const cmd=prefs(spaceId,data,before.revision)
+    assert.equal((await a.request(cmd)).ok,false)
+    const after=await a.send()
+    assert.equal(after.revision,before.revision)
+    assert.deepEqual(after.spaces,before.spaces)
+  }
+  await invalid('public',{archived:true,confirmed:true})
+  await invalid('public',{name:'renamed'})
+  await invalid('home',{archived:true})
+  await invalid('work',{order:['home','home']})
+  await invalid('home',{order:['home','work','public']})
+  await invalid('work',{order:['home']})
+  await invalid('work',{name:'should roll back',icon:'12345678901234567'})
+  await invalid('work',{color:'#fff'})
+  await invalid('missing',{name:'new'})
+  assert.equal(a.native(prefs('work',{name:'bad'},first.revision)).ok,false)
+  await update('home',{archived:true,confirmed:true})
+  await invalid('work',{archived:true,confirmed:true})
+  await update('home',{archived:false})
+  assert.equal((await a.request(prefs('work',{name:'stale'},first.revision))).ok,false)
+  const personal={id:'team',name:'Team',icon:'🌿',color:'#05dfa1'}
+  await a.send({action:'space',space:personal,localOnly:true})
+  const n=bookmark('url','team')
+  await a.send(batch(change(n)))
+  const order=['team','home','work']
+  await update('team',{order})
+  await update('home',{name:'共享测试',icon:'🏡',color:'#a0a0a0'})
+  await update('team',{archived:true,confirmed:true})
+  const archived=await a.send()
+  assert.deepEqual(archived.spaces.filter(s=>s.id!=='public').map(s=>s.id),order)
+  assert.deepEqual(archived.spaces.find(s=>s.id==='team'),{...personal,archived:true})
+  assert.deepEqual(archived.spaces.find(s=>s.id==='home'),{id:'home',name:'共享测试',icon:'🏡',color:'#a0a0a0'})
+  assert.deepEqual(a.native({action:'state'}).spaces,archived.spaces)
+  assert.deepEqual(archived.nodes,[n])
+  assert.equal(syncRow(archived,'team').mode,'local')
+  await a.stop()
+  if (process.env.YOPO_LEGACY_PREFS_EXE){
+    // Reopen a disposable copy in a real 0.4/0.5 executable. Keep the
+    // two-column spaces table readable and never let older clients remove
+    // metadata that they don't yet understand.
+    const legacy=profile(t,process.env.YOPO_LEGACY_PREFS_EXE)
+    const { DatabaseSync }=await import('node:sqlite')
+    const copy=(from,to)=>{
+      const path=join(from.dir,'yopo.db'),db=new DatabaseSync(path)
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      db.close()
+      copyFileSync(path,join(to.dir,'yopo.db'))
+    }
+    copy(a,legacy)
+    await legacy.start()
+    const old=await legacy.send()
+    assert.deepEqual(old.spaces.find(s=>s.id==='team'),{id:'team',name:'Team'})
+    assert.deepEqual(old.nodes,[n])
+    await legacy.send({action:'space',space:{id:'team',name:'Legacy'}})
+    await legacy.stop()
+    const checked=profile(t)
+    copy(legacy,checked)
+    await checked.start()
+    const reopened=await checked.send()
+    assert.deepEqual(reopened.spaces.find(s=>s.id==='team'),{...personal,name:'Legacy',archived:true})
+    assert.deepEqual(reopened.nodes,[n])
+  }
+  await a.start()
+  assert.deepEqual((await a.send()).spaces,archived.spaces)
+  // A legacy browser command can still rename a space without dropping its preferences.
+  await a.send({action:'space',space:{id:'team',name:'Renamed'}})
+  assert.deepEqual((await a.send()).spaces.find(s=>s.id==='team'),{...personal,name:'Renamed',archived:true})
+  await update('team',{archived:false,icon:'',color:''})
+  const restored=await a.send()
+  assert.deepEqual(restored.spaces.find(s=>s.id==='team'),{id:'team',name:'Renamed'})
+  assert.deepEqual(restored.nodes,[n])
+  assert.deepEqual(restored.spaces.filter(s=>s.id!=='public').map(s=>s.id),order)
+})
+
+test('appearance stays local, archived content keeps syncing and simultaneous renames can be reviewed separately',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
+    const before=bookmark('team-site')
+    await a.start()
+    await b.start()
+    await a.send(batch(change(before)))
+    for(const p of [a,b]){await p.send(config); await p.send(syncDefault)}
+    const op=async(p,fields)=>p.send({action:'spacePrefs',spaceId:'work',revision:(await p.send()).revision,...fields})
+    await op(a,{icon:'⭐',color:'#FFFFFF',order:['home','work'],archived:true,confirmed:true})
+    assert(!syncRow(await a.send(),'work').dirty)
+    await op(a,{name:'A'})
+    await op(b,{name:'B'})
+    await b.send(syncDefault)
+    await a.send(syncDefault)
+    assert(syncRow(await a.send(),'work').conflict)
+    const review=await a.send({action:'previewConflict',spaceId:'work'})
+    assert.deepEqual(review.items,[])
+    assert.equal(review.localName,'A')
+    assert.equal(review.remoteName,'B')
+    await a.send({action:'sync',spaceId:'work',resolve:'items',nameChoice:'remote',choices:{},
+      revision:review.revision,tag:review.tag})
+    const edit={...before,title:'still synced'}
+    await b.send(batch(change(edit,before)))
+    await b.send(syncDefault)
+    await a.send(syncDefault)
+    const final=await a.send()
+    assert.deepEqual(final.nodes,[edit])
+    assert.deepEqual(final.spaces.find(s=>s.id==='work'),{id:'work',name:'B',icon:'⭐',color:'#FFFFFF',archived:true})
+    assert.deepEqual(readLibrary(files).work.space,{id:'work',name:'B'})
+    assert.deepEqual((await b.send()).spaces.find(s=>s.id==='work'),{id:'work',name:'B'})
+    assert.deepEqual((await b.send()).spaces.filter(s=>s.id!=='public').map(s=>s.id),['work','home'])
+  })
+
+test('opt-in link check rejects stale selections, private URLs and nonstandard ports without contacting them',async t=>{
+  const a=profile(t)
+  await a.start()
+  const {url,files}=await mockStorage(t)
+  const initial=await a.send()
+  assert.equal(initial.checkLinksVersion,1)
+  const links=[url+'/', 'https://demo:sample@example.org/', 'https://sample.test/','http://localhost/','https://example.org:8080/']
+    .map((url,i)=>({...bookmark('n'+i),url}))
+  await a.send(batch(...links.map(n=>change(n))))
+  const {revision}=await a.send()
+  const cmd={action:'checkLinks',ids:links.map(n=>n.id),confirmed:true,revision}
+  for(const diff of [{confirmed:false},{revision:0},{ids:['missing']},{ids:['n0','n0']},{ids:[]},{ids:Array(21).fill('n0')}]){
+    assert.equal((await a.request({...cmd,...diff})).ok,false)
+  }
+  assert.equal(a.native(cmd).ok,false)
+  const result=await a.send(cmd)
+  assert.equal(result.results.length,links.length)
+  assert(result.results.every(n=>n.status==='skipped'))
+  assert(!JSON.stringify(result).includes('demo:sample'))
+  assert.equal(files.size,0)
+  assert.equal((await a.send()).revision,revision)
+})
+
+test('cloud pause persists without stopping local bookmark edits and language changes leave stored names alone',async t=>{
+  const a=profile(t)
+  await a.start()
+  const original=await a.send()
+  assert.equal(original.locale,'zh-CN')
+  assert.equal(original.syncPaused,false)
+  assert.equal(a.native({action:'preferences',locale:'en'}).ok,false)
+  for(const bad of [{locale:'unknown'}, {syncPaused:'yes'}, {locale:'en',syncPaused:0}])
+    assert.equal((await a.request({action:'preferences',...bad})).ok,false)
+  await a.send({action:'preferences',locale:'zh-TW',syncPaused:true})
+  assert.match((await a.request({action:'syncDefault'})).error,/暂停/)
+  await a.send(batch(change(bookmark('paused'))))
+  await a.stop()
+  await a.start()
+  const state=await a.send()
+  assert.equal(state.syncPaused,true)
+  assert.equal(state.locale,'zh-TW')
+  assert.deepEqual(state.spaces,original.spaces)
+  assert.deepEqual(state.nodes,[bookmark('paused')])
+  await a.send({action:'preferences',locale:'en',syncPaused:false})
+  assert.equal((await a.send()).syncPaused,false)
+})

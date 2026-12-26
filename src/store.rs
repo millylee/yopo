@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
 use uuid::Uuid;
 mod retention;
+mod space_prefs;
 pub use retention::{maintenance, prune_due};
 
 pub fn now() -> i64 {
@@ -187,7 +188,8 @@ impl Library {
 pub fn state(db: &Connection, request: &Value, native: bool) -> Result<Value> {
     let rev = revision(db)?;
     let lib = Library::load(db)?;
-    let mut result = json!({"ok":true,"revision":rev,"spaces":lib.spaces,"transferVersion":1});
+    let mut result = json!({"ok":true,"revision":rev,"spaces":space_prefs::list(db)?,
+        "transferVersion":1,"spacePrefsVersion":1});
     if public_conflict(db)? {
         result["publicConflict"] = json!(true);
     }
@@ -331,7 +333,12 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
     let old = Library::load(&tx)?;
     let mut lib = old.clone();
     match action {
+        "spacePrefs" => space_prefs::edit(&tx, &mut lib, req)?,
         "space" => {
+            ensure!(
+                req["space"].get("archived").is_none() && req["space"].get("order").is_none(),
+                "归档和排序请在空间管理中操作"
+            );
             let space: Space = serde_json::from_value(req["space"].clone())?;
             ensure!(
                 space.id != PUBLIC,
@@ -400,6 +407,10 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
         _ => bail!("不支持此操作"),
     }
     lib.write(&tx, &old)?;
+    if action == "space" {
+        let space = &req["space"];
+        space_prefs::appearance(&tx, space["id"].as_str().context("空间 ID 无效")?, space)?;
+    }
     if action == "space" && req["localOnly"] == true {
         let sid = req["space"]["id"].as_str().context("空间 ID 无效")?;
         ensure!(
