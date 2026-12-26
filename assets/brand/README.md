@@ -15,6 +15,8 @@
 | 深色导航栏，浅色字 | [yopo-round-dark.svg](yopo-round-dark.svg) | [2160 × 600](yopo-round-dark.png) |
 | 扩展、标签页、托盘等方形图标位 | [yopo-pip.svg](yopo-pip.svg) | [16](yopo-pip-16.png) · [32](yopo-pip-32.png) · [48](yopo-pip-48.png) · [128](yopo-pip-128.png) · [256](yopo-pip-256.png) · [512](yopo-pip-512.png) px |
 
+Windows 程序与安装器共用 [yopo.ico](yopo.ico)。它包含 16、32、48、128 和 256 px 五种尺寸，保留了定稿 PNG 的透明通道。Windows 构建会将它嵌入 `yopo.exe`。如果更换定稿 PNG，在项目根目录运行 `node scripts/generate-icon.mjs` 重新生成 ICO。
+
 ## 导航页左上角
 
 横标建议从 **32 px 高**开始试用，宽度按 3.6∶1 自动计算。文件名的 `light` 和 `dark` 指所在页面的背景主题。若页面允许手动切换主题，按应用当前主题选图。
