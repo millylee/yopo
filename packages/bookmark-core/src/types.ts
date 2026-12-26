@@ -1,9 +1,33 @@
-import type { ApplyRequest, Binding, Change, InitialBinding, NativeNode, NativeRequest, NodeRecord, Scope, Space } from '@yopo/protocol'
+import type {
+  ApplyRequest,
+  Binding,
+  Change,
+  InitialBinding,
+  NativeNode,
+  NativeRequest,
+  NodeRecord,
+  Scope,
+  Space,
+} from '@yopo/protocol'
 
 // Retain the original type exports for consumers of @yopo/bookmark-core.
 export type {
-  Space, BoundSpace, NodeRecord, Change, Scope, NativeNode, Link,
-  InitialBinding, Binding, ApplyRequest, BackupRequest, NativeRequest, RemoteState, NativeResponse, Preview, BindOptions,
+  Space,
+  BoundSpace,
+  NodeRecord,
+  Change,
+  Scope,
+  NativeNode,
+  Link,
+  InitialBinding,
+  Binding,
+  ApplyRequest,
+  BackupRequest,
+  NativeRequest,
+  RemoteState,
+  NativeResponse,
+  Preview,
+  BindOptions,
 } from '@yopo/protocol'
 
 export type Folder = NativeNode & { children: NativeNode[] }
@@ -38,9 +62,7 @@ export interface CaptureOptions {
   seed?: NodeRecord[]
 }
 
-export type Capture =
-  | { missing: NodeRecord[] }
-  | { changes: Change[]; binding: Binding }
+export type Capture = { missing: NodeRecord[] } | { changes: Change[]; binding: Binding }
 
 export type Step =
   | { kind: 'move'; id: string; parent: string }
@@ -103,10 +125,20 @@ export interface SourceSnapshot {
 export interface JoinJob {
   initial: InitialBinding[]
   old?: Binding
+  oldBoard?: NativeNode[]
   before: NativeNode[]
   other: NativeNode[]
   names: string[]
   revision: number
+  created: string[]
+  existing?: Binding
+}
+
+export interface AttachJob {
+  old: Binding
+  before: NativeNode[]
+  space: Space
+  storeChildren: string[][]
   created: string[]
 }
 
@@ -116,8 +148,10 @@ export interface JoinJob {
 export interface StorageState {
   binding?: Binding
   sourceSnapshot?: SourceSnapshot
+  sourceBackup?: { binding: Binding; snapshot: SourceSnapshot }
   unifiedBackup?: { at: number; initial: InitialBinding[]; before: NativeNode[]; old?: Binding }
   joinJob?: JoinJob | null
+  attachJob?: AttachJob | null
   fixedBackup?: FixedBackup
   migrationPreview?: LocalPlan | null
   migrationBackup?: LocalPlan
@@ -132,6 +166,7 @@ export interface StorageState {
     sources?: SourcePreview[]
     protectedIds?: string[]
     joining?: Binding
+    oldBoard?: NativeNode[]
     revision?: number
   } | null
   initialBackup?: { at: number; bar: NativeNode; binding: InitialBinding }

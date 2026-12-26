@@ -23,6 +23,7 @@ export interface BindOptions {
 export interface ScopeIssue {
   message: string
   canMigrate: boolean
+  reconnectToken?: string
   localCount: number
   fixedCount: number
 }
@@ -67,6 +68,7 @@ export type PopupRequest =
   | { cmd: 'open' }
   | { cmd: 'preview'; scope?: Scope }
   | { cmd: 'previewAdditional' }
+  | { cmd: 'reconnectAccount'; token: string; confirmed: true }
   | BindRequest
   | { cmd: 'attach'; id: string }
   | { cmd: 'switch'; id: string }

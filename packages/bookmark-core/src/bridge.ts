@@ -1,11 +1,26 @@
 import { createNativeClient, type NativeClient } from '@yopo/sdk'
+import { attachSpace, finishJoin, previewSources, startJoin } from './provision.ts'
+import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } from './sources.ts'
 import { inspectSource, LocalMigration } from './migration.ts'
-import { boardFrom, canManage, equal, requireSafe, resume, rootOptions, roots, snapshotNode, switchPlan } from './tree.ts'
+import { boardFrom, equal, requireSafe, resume, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import type {
-  ApplyRequest, BackupRequest, Binding, BindOptions, BoundSpace, BridgeOptions, CaptureOptions,
-  InitialBinding, Job, NativeNode, Plan, Preview, Progress,
-  Scope, SyncOptions,
+  ApplyRequest,
+  BackupRequest,
+  Binding,
+  BindOptions,
+  BridgeOptions,
+  CaptureOptions,
+  JoinJob,
+  RemoteState,
+  InitialBinding,
+  Job,
+  NativeNode,
+  Plan,
+  Preview,
+  Progress,
+  Scope,
+  SyncOptions,
 } from './types.ts'
 
 export class Bridge {
@@ -14,109 +29,184 @@ export class Bridge {
   readonly native: NativeClient['request']
   readonly state: NativeClient['state']
   readonly localMigration: LocalMigration
+  private readonly client: NativeClient
 
   constructor(options: BridgeOptions) {
     this.storage = options.storage
     this.api = options.api
     const client = createNativeClient(options.send)
+    this.client = client
     this.native = client.request
     this.state = client.state
-    this.localMigration = new LocalMigration(options.api,options.storage,client)
+    this.localMigration = new LocalMigration(options.api, options.storage, client)
   }
 
   async checkSource() {
-    const state = await this.storage.get(['binding','paused','job','progress','outbox','migrationJob','missing'])
+    const state = await this.storage.get([
+      'binding',
+      'paused',
+      'job',
+      'progress',
+      'outbox',
+      'migrationJob',
+      'missing',
+      'attachJob',
+      'joinJob',
+    ])
     if (!state.binding || state.binding.scope === 'firefox') return
-    const issue = inspectSource(await this.api.getTree(),state)
-    if (issue && !state.paused) await this.storage.set({ paused:true })
+    const tree = await this.api.getTree()
+    let issue
+    if (state.binding.peer) {
+      const { sourceSnapshot } = await this.storage.get('sourceSnapshot')
+      const result = inspectUnified(tree, state.binding, { ...state, sourceSnapshot })
+      issue = result.issue
+      if (issue) {
+        const candidate = await reconnectCandidate(tree, { ...state, sourceSnapshot })
+        if (candidate) issue = { ...issue, reconnectToken: candidate.token }
+      }
+      if (!issue && result.offline !== Boolean(state.binding.accountOffline)) {
+        await this.storage.set({ binding: { ...state.binding, accountOffline: result.offline } })
+      }
+    } else issue = inspectSource(tree, state)
+    if (issue && !state.paused) await this.storage.set({ paused: true })
     return issue
   }
 
-  private async backup(reason: BackupRequest['reason'], binding: InitialBinding, before: NativeNode[]): Promise<void> {
-    await this.native({
-      action: 'backup', wake: true, id: crypto.randomUUID(),
-      clientId: binding.clientId, reason, backup: { before, binding },
+  async reconnectAccount(token: string, confirmed: boolean) {
+    const state = await this.storage.get([
+      'binding',
+      'paused',
+      'job',
+      'progress',
+      'outbox',
+      'joinJob',
+      'migrationJob',
+      'missing',
+      'sourceSnapshot',
+    ])
+    requireSafe(
+      confirmed === true && state.paused && state.binding?.peer && state.sourceSnapshot,
+      '请先确认账户书签身份。',
+    )
+    const candidate = await reconnectCandidate(await this.api.getTree(), state)
+    requireSafe(candidate && candidate.token === token, '书签目录或进度已变化，请重新核对。')
+    await this.storage.set({
+      sourceBackup: { binding: state.binding, snapshot: state.sourceSnapshot },
+      binding: candidate.binding,
+      sourceSnapshot: snapshotSources(candidate.binding, candidate.board),
+      paused: true,
+      problem: null,
     })
+  }
+
+  private async backup(
+    reason: BackupRequest['reason'],
+    binding: InitialBinding,
+    before: NativeNode[],
+  ): Promise<void> {
+    await this.native({
+      action: 'backup',
+      wake: true,
+      id: crypto.randomUUID(),
+      clientId: binding.clientId,
+      reason,
+      backup: { before, binding },
+    })
+  }
+
+  async additionalSource() {
+    const { binding, job, joinJob, migrationJob, attachJob } = await this.storage.get([
+      'binding',
+      'job',
+      'joinJob',
+      'migrationJob',
+      'attachJob',
+    ])
+    if (
+      !binding ||
+      binding.peer ||
+      binding.scope === 'firefox' ||
+      job ||
+      joinJob ||
+      migrationJob ||
+      attachJob
+    )
+      return
+    return additionalPair(await this.api.getTree(), binding)?.scope
   }
 
   async preview(requested?: Scope): Promise<Preview> {
-    const { choices, details } = rootOptions(await this.api.getTree())
-    const pair = requested === undefined ? choices[0] : choices.find(c => c.scope === requested)
-    requireSafe(pair, '无法配对同一范围的书签目录。' + details + '请在浏览器的书签管理器中检查可用目录。')
-    const { bar, other, scope } = pair
-    const remote = await this.state()
-    const spaces = remote.spaces.map(({ id, name }) => ({ id, name }))
-    const token = crypto.randomUUID()
-    await this.storage.set({
-      preview: { token, scope, spaces, bar: bar.children.map(snapshotNode), barId: bar.id, otherId: other.id },
-    })
-    return {
-      token, scope, choices: choices.map(c => ({ scope: c.scope, count: c.bar.children.length })),
-      spaces, total: remote.nodes.filter(n => n.deletedAt == null).length,
-      items: bar.children.map(n => ({
-        id: n.id,
-        title: n.title || n.url || (n.unmodifiable === 'separator' ? '分隔线' : '未命名'),
-        allowed: canManage(n, scope),
-      })),
-    }
+    return previewSources(this.storage, this.api, this.client, requested)
   }
 
-  async bind({ token, active, selected, allowAccount, allowFirefox }: BindOptions): Promise<void> {
-    const { binding, preview } = await this.storage.get(['binding', 'preview'])
-    requireSafe(!binding && preview && preview.token === token, '接入预览已失效，请重新预览。')
-    const scope = preview.scope ?? 'local'
-    requireSafe(scope !== 'account' || allowAccount === true, '请先确认账户书签可能同步到其他设备。')
-    requireSafe(scope !== 'firefox' || allowFirefox === true, '请先确认 Firefox 书签可能同步到其他设备。')
+  async previewAdditional(): Promise<Preview> {
+    const issue = await this.checkSource()
+    if (issue) throw new Error(issue.message)
+    const { binding } = await this.storage.get('binding')
+    requireSafe(binding && !binding.peer, '未找到可追加的来源。')
+    const pending = collect(boardFrom(await this.api.getTree(), binding), binding)
+    requireSafe(
+      !('missing' in pending) && !pending.changes.length,
+      '请先同步当前书签的改动，再接入新增来源。',
+    )
+    return previewSources(this.storage, this.api, this.client, undefined, true)
+  }
+
+  async bind(options: BindOptions): Promise<void> {
     const remote = await this.state()
-    const { bar, other } = roots(await this.api.getTree(), scope)
-    requireSafe(bar.id === preview.barId && other.id === preview.otherId &&
-      equal(bar.children.map(snapshotNode), preview.bar) &&
-      equal(remote.spaces.map(({ id, name }) => ({ id, name })), preview.spaces),
-      '书签或空间已改变，请重新预览。')
-    requireSafe(remote.spaces.some(s => s.id === active), '请选择初始空间。')
-    const fixed: string[] = []
-    for (const child of bar.children) {
-      if (!selected.includes(child.id)) fixed.push(child.id)
-      else requireSafe(canManage(child, scope), '已选条目无法写入。')
-    }
-    const initial: InitialBinding = {
-      clientId: crypto.randomUUID(), scope, bar: bar.id, other: other.id, active, fixed, spaces: preview.spaces,
-    }
-    // Persist the complete pre-enrolment bar locally and independently on the host.
-    await this.storage.set({ initialBackup: { at: Date.now(), bar, binding: initial } })
-    await this.backup('initial', initial, [bar])
-    const latest = roots(await this.api.getTree(), scope)
-    requireSafe(equal(latest.bar, bar) && equal(latest.other, other), '备份期间书签已变化，请重新预览。')
-    const folder = async (parentId: string, title: string) => (await this.api.create({ parentId, title })).id
-    const name = other.children.some(c => c.title === 'Yopo') ? 'Yopo · ' + crypto.randomUUID().slice(0, 6) : 'Yopo'
-    const store = await folder(other.id, name)
-    const archive = await folder(store, '本机存档')
-    const spaces: BoundSpace[] = []
-    for (const { id, name } of preview.spaces)
-      spaces.push({ id, name, folder: await folder(store, name) })
-    const b: Binding = { ...initial, store, archive, spaces, links: [] }
-    const board = boardFrom(await this.api.getTree(), b)
-    requireSafe(equal(board[0]?.children, preview.bar), '接入时书签发生变化，未绑定，请检查新目录。')
-    await this.saveCapture(b, board, { seed: remote.nodes }, [])
+    const job = await startJoin(this.storage, this.api, this.client, options, remote)
+    await this.completeJoin(job, remote)
+    await this.sync()
+  }
+
+  private async completeJoin(job: JoinJob, remote: RemoteState) {
+    requireSafe(job.revision === remote.revision, '接入期间书签库发生变化，已保留进度，请先核对。')
+    const binding = await finishJoin(this.api, this.storage, job)
+    const board = boardFrom(await this.api.getTree(), binding)
+    await this.saveCapture(binding, board, { seed: remote.nodes }, [], true)
+  }
+
+  async retryJoin() {
+    const { joinJob, attachJob } = await this.storage.get(['joinJob', 'attachJob'])
+    if (attachJob) return this.attach(attachJob.space.id)
+    requireSafe(joinJob, '未找到待恢复的接入任务。')
+    await this.completeJoin(joinJob, await this.state())
     await this.sync()
   }
 
   async attach(id: string): Promise<void> {
-    await this.sync()
+    const { attachJob } = await this.storage.get('attachJob')
+    if (!attachJob) await this.sync()
     const { binding } = await this.storage.get('binding')
     requireSafe(binding, '请先绑定浏览器。')
+    requireSafe(!binding.accountOffline, '账户目录暂不可用，请等它恢复后接入新空间。')
     const { spaces } = await this.state()
-    const space = spaces.find(s => s.id === id)
-    requireSafe(space && !binding.spaces.some(s => s.id === id), '空间不存在或已绑定。')
-    boardFrom(await this.api.getTree(), binding)
-    const { id: folder } = await this.api.create({ parentId: binding.store, title: space.name })
-    binding.spaces.push({ id, name: space.name, folder })
-    await this.storage.set({ binding })
+    const space = spaces.find((s) => s.id === id)
+    requireSafe(space && !binding.spaces.some((s) => s.id === id), '空间不存在或已绑定。')
+    const next = await attachSpace(this.api, this.storage, binding, space)
+    await this.commitBoard(next, boardFrom(await this.api.getTree(), next))
     await this.sync()
   }
 
+  private async commitBoard(binding: Binding, board: NativeNode[]) {
+    const snapshot = binding.peer
+      ? snapshotSources(binding, board, (await this.storage.get('sourceSnapshot')).sourceSnapshot)
+      : undefined
+    await this.storage.set({
+      binding,
+      job: null,
+      progress: null,
+      attachJob: null,
+      ...(snapshot ? { sourceSnapshot: snapshot } : {}),
+    })
+  }
+
   private async saveCapture(
-    b: Binding, board: NativeNode[], options: CaptureOptions, outbox: ApplyRequest[],
+    b: Binding,
+    board: NativeNode[],
+    options: CaptureOptions,
+    outbox: ApplyRequest[],
+    joining = false,
   ): Promise<Binding> {
     const result = collect(board, b, options)
     if ('missing' in result) {
@@ -126,22 +216,33 @@ export class Bridge {
     if (result.changes.length) {
       outbox.push({ action: 'apply', id: crypto.randomUUID(), clientId: b.clientId, changes: result.changes })
     }
-    await this.storage.set({ binding: result.binding, outbox, missing: [], preview: null })
+    const snapshot = joining && result.binding.peer ? snapshotSources(result.binding, board) : undefined
+    await this.storage.set({
+      binding: result.binding,
+      outbox,
+      missing: [],
+      preview: null,
+      ...(joining ? { joinJob: null } : {}),
+      ...(snapshot ? { sourceSnapshot: snapshot } : {}),
+    })
     return result.binding
   }
 
   private async continueJob(job: Job, progress: Progress): Promise<void> {
-    await resume({ ...job, ...progress }, {
-      read: async () => boardFrom(await this.api.getTree(), job.binding),
-      api: this.api,
-      persist: progress => this.storage.set({ progress }),
-      commit: binding => this.storage.set({ binding, job: null, progress: null }),
-    })
+    await resume(
+      { ...job, ...progress },
+      {
+        read: async () => boardFrom(await this.api.getTree(), job.binding),
+        api: this.api,
+        persist: (progress) => this.storage.set({ progress }),
+        commit: (binding, board) => this.commitBoard(binding, board),
+      },
+    )
   }
 
   private async execute(before: NativeNode[], old: Binding, plan: Plan, type: Job['type']): Promise<void> {
     if (!plan.steps.length) {
-      await this.storage.set({ binding: plan.binding })
+      await this.commitBoard(plan.binding, before)
       return
     }
     const job: Job = { before, ...plan, type, at: Date.now() }
@@ -154,23 +255,35 @@ export class Bridge {
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
-    const pending = await this.storage.get(['job', 'progress'])
+    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob'])
+    requireSafe(!pending.joinJob && !pending.attachJob, '接入任务尚未完成，请先恢复。')
     if (pending.job) {
       requireSafe(pending.progress, '无法读取未完成任务的进度。')
       await this.continueJob(pending.job, pending.progress)
     }
-    const { binding, outbox = [] } = await this.storage.get(['binding', 'outbox'])
+    let { binding, outbox = [] } = await this.storage.get(['binding', 'outbox'])
     if (!binding) return
+    if (binding.peer && !binding.accountOffline && binding.peer.active !== binding.active) {
+      const before = boardFrom(await this.api.getTree(), binding)
+      const previous = (await this.storage.get('sourceSnapshot')).sourceSnapshot
+      requireSafe(
+        previous && equal(before.slice(binding.spaces.length + 2), previous.account),
+        '账户目录在恢复时已发生变化，已停止写入。',
+      )
+      await this.backup('switch', binding, before)
+      await this.execute(before, binding, switchPlan(before, binding, binding.active), 'switch')
+      binding = (await this.storage.get('binding')).binding!
+    }
     const board = boardFrom(await this.api.getTree(), binding)
     // Keep the latest complete fixed subtrees. Never overwrite them with a
     // partial or empty tree after the browser drops its account roots.
     if (binding.scope === 'account' && binding.fixed.length) {
       const ids = new Set(binding.fixed)
-      const nodes = board[0]?.children?.filter(n=>ids.has(n.id)) ?? []
+      const nodes = board[0]?.children?.filter((n) => ids.has(n.id)) ?? []
       if (nodes.length === ids.size) {
-        const {fixedBackup} = await this.storage.get('fixedBackup')
-        if (fixedBackup?.clientId !== binding.clientId || !equal(fixedBackup.nodes,nodes)) {
-          await this.storage.set({fixedBackup:{clientId:binding.clientId,at:Date.now(),nodes}})
+        const { fixedBackup } = await this.storage.get('fixedBackup')
+        if (fixedBackup?.clientId !== binding.clientId || !equal(fixedBackup.nodes, nodes)) {
+          await this.storage.set({ fixedBackup: { clientId: binding.clientId, at: Date.now(), nodes } })
         }
       }
     }
@@ -188,12 +301,17 @@ export class Bridge {
     }
     requireSafe(index === 0, '已在本机暂存，待服务确认。')
     const remote = await this.state(wake)
-    const plan = projection(board, b, remote)
+    const offlineAccount = b.accountOffline
+      ? (await this.storage.get('sourceSnapshot')).sourceSnapshot?.account
+      : undefined
+    const plan = projection(board, b, remote, offlineAccount)
     // Account for user edits that raced with the network request.
     requireSafe(equal(board, boardFrom(await this.api.getTree(), b)), '读取期间用户修改了书签，请重试。')
     await this.execute(board, b, plan, 'projection')
     await this.storage.set({
-      lastSync: Date.now(), revision: remote.revision, available: remote.spaces.map(({ id, name }) => ({ id, name })),
+      lastSync: Date.now(),
+      revision: remote.revision,
+      available: remote.spaces.map(({ id, name }) => ({ id, name })),
     })
   }
 
@@ -204,7 +322,10 @@ export class Bridge {
     if (binding.active === id) return
     const before = boardFrom(await this.api.getTree(), binding)
     const pending = collect(before, binding)
-    requireSafe(!('missing' in pending) && !pending.changes.length, '切换前有新增修改，请先同步。')
+    requireSafe(
+      !('missing' in pending) && !pending.changes.length && equal(pending.binding, binding),
+      '切换前有新增修改，请先同步。',
+    )
     const plan = switchPlan(before, binding, id)
     await this.backup('switch', binding, before)
     await this.execute(before, binding, plan, 'switch')

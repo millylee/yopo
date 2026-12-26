@@ -1,5 +1,14 @@
 import type {
-  Binding, BookmarksApi, Folder, Job, NativeNode, Plan, Progress, RootPair, Scope, Step,
+  Binding,
+  BookmarksApi,
+  Folder,
+  Job,
+  NativeNode,
+  Plan,
+  Progress,
+  RootPair,
+  Scope,
+  Step,
 } from './types.ts'
 
 export function requireSafe(ok: unknown, reason: string): asserts ok {
@@ -24,9 +33,7 @@ export function safeUrl(url: string): boolean {
 
 export function canManage(node: NativeNode, scope: Scope = 'local'): boolean {
   if (!writable(node, scope)) return false
-  return node.children
-    ? node.children.every(child => canManage(child, scope))
-    : safeUrl(node.url ?? '')
+  return node.children ? node.children.every((child) => canManage(child, scope)) : safeUrl(node.url ?? '')
 }
 
 function isFolder(node: NativeNode | undefined): node is Folder {
@@ -42,26 +49,31 @@ export function rootOptions([root]: NativeNode[]): { choices: RootPair[]; detail
   const choices: RootPair[] = []
   const report: string[] = []
   for (const scope of ['local', 'account', 'firefox'] as const) {
-    const matches = (type: string) => folders.filter(n => n.folderType === type && writable(n, scope))
+    const matches = (type: string) => folders.filter((n) => n.folderType === type && writable(n, scope))
     const bars = matches('bookmarks-bar')
     const others = matches('other')
-    const bar = bars[0], other = others[0]
-    if (scope !== 'firefox' || folders.some(n => n.source === 'firefox')) {
+    const bar = bars[0],
+      other = others[0]
+    if (scope !== 'firefox' || folders.some((n) => n.source === 'firefox')) {
       report.push(scopeNames[scope] + ' ' + bars.length + '/' + others.length)
     }
     if (bar && other && bars.length === 1 && others.length === 1 && bar.id !== other.id) {
       choices.push({ scope, bar, other })
     }
   }
-  const reason = folders.some(n => n.source !== 'firefox' && (!n.folderType || typeof n.syncing !== 'boolean'))
+  const reason = folders.some(
+    (n) => n.source !== 'firefox' && (!n.folderType || typeof n.syncing !== 'boolean'),
+  )
     ? '浏览器未提供完整的目录类型或同步标识。'
-    : folders.some(n => n.unmodifiable) ? '存在受管理的目录。' : ''
+    : folders.some((n) => n.unmodifiable)
+      ? '存在受管理的目录。'
+      : ''
   return { choices, details: '可写书签栏/其他书签：' + report.join('，') + '。' + reason }
 }
 
 export function roots(tree: NativeNode[], scope: Scope = 'local'): RootPair {
   const { choices, details } = rootOptions(tree)
-  const pair = choices.find(c => c.scope === scope)
+  const pair = choices.find((c) => c.scope === scope)
   requireSafe(pair, '无法确认' + scopeNames[scope] + '书签目录，已暂停。' + details)
   return pair
 }
@@ -74,47 +86,60 @@ export function snapshotNode({ id, title, children, url }: NativeNode): NativeNo
 }
 
 export function fixed(b: Binding, node: NativeNode): boolean {
-  return b.fixed.includes(node.id) ||
-    (b.scope === 'firefox' && !node.children && node.url === undefined)
+  return b.fixed.includes(node.id) || (b.scope === 'firefox' && !node.children && node.url === undefined)
 }
 
 export function boardFrom(tree: NativeNode[], b: Binding): NativeNode[] {
   const main = singleBoard(tree, b)
   if (!b.peer) return main
-  requireSafe(b.scope==='local' && b.peer.scope==='account' && !b.peer.peer &&
-    b.peer.clientId===b.clientId && equal(b.spaces.map(s=>s.id),b.peer.spaces.map(s=>s.id)),
-    '双来源绑定信息不一致，已停止写入。')
+  requireSafe(
+    b.scope === 'local' &&
+      b.peer.scope === 'account' &&
+      !b.peer.peer &&
+      b.peer.clientId === b.clientId &&
+      equal(
+        b.spaces.map((s) => s.id),
+        b.peer.spaces.map((s) => s.id),
+      ),
+    '双来源绑定信息不一致，已停止写入。',
+  )
   if (b.accountOffline) {
-    requireSafe(!tree[0]?.children?.some(n=>n.syncing===true &&
-      (n.folderType==='bookmarks-bar' || n.folderType==='other')), '账户书签已重新出现，请先核对。')
+    requireSafe(
+      !tree[0]?.children?.some(
+        (n) => n.syncing === true && (n.folderType === 'bookmarks-bar' || n.folderType === 'other'),
+      ),
+      '账户书签已重新出现，请先核对。',
+    )
     return main
   }
-  const account = singleBoard(tree,b.peer)
+  const account = singleBoard(tree, b.peer)
   const seen = new Set<string>()
-  function check(n:NativeNode) {
-    requireSafe(!seen.has(n.id),'不同书签来源返回了重复的原生 ID，已暂停。')
+  function check(n: NativeNode) {
+    requireSafe(!seen.has(n.id), '不同书签来源返回了重复的原生 ID，已暂停。')
     seen.add(n.id)
     n.children?.forEach(check)
   }
-  const all = [...main,...account]
+  const all = [...main, ...account]
   all.forEach(check)
   return all
 }
 
-function singleBoard(tree:NativeNode[],b:Binding):NativeNode[] {
+function singleBoard(tree: NativeNode[], b: Binding): NativeNode[] {
   const { bar, other, scope } = roots(tree, b.scope)
   requireSafe(bar.id === b.bar && other.id === b.other, '书签根目录已改变，已暂停。')
-  const store = other.children.find(n => n.id === b.store)
+  const store = other.children.find((n) => n.id === b.store)
   requireSafe(isFolder(store) && writable(store, scope), 'Yopo 存放目录已移走、删除或改变同步范围，已暂停。')
   const spaces = b.spaces.map(({ folder }) => {
-    const dir = store.children.find(n => n.id === folder)
+    const dir = store.children.find((n) => n.id === folder)
     requireSafe(isFolder(dir) && writable(dir, scope), '空间目录已移走、删除或改变同步范围，未传播删除。')
     return dir
   })
-  const managed = bar.children.filter(n => !fixed(b, n))
-  requireSafe([...managed, ...spaces].every(n => canManage(n, scope)),
-    '条目不属于所选书签范围、受管理或网址不受支持。请核对后重试。')
-  const archive = store.children.find(n => n.id === b.archive)
+  const managed = bar.children.filter((n) => !fixed(b, n))
+  requireSafe(
+    [...managed, ...spaces].every((n) => canManage(n, scope)),
+    '条目不属于所选书签范围、受管理或网址不受支持。请核对后重试。',
+  )
+  const archive = store.children.find((n) => n.id === b.archive)
   requireSafe(isFolder(archive) && writable(archive, scope), '未找到可写的原生存档目录。')
   return [bar, ...spaces, archive].map(snapshotNode)
 }
@@ -138,7 +163,7 @@ export function childrenOf(board: NativeNode[], id: string): NativeNode[] {
 function siblingsOf(board: NativeNode[], id: string): NativeNode[] | undefined {
   for (const node of board) {
     if (!node.children) continue
-    if (node.children.some(child => child.id === id)) return node.children
+    if (node.children.some((child) => child.id === id)) return node.children
     const nested = siblingsOf(node.children, id)
     if (nested) return nested
   }
@@ -146,19 +171,20 @@ function siblingsOf(board: NativeNode[], id: string): NativeNode[] | undefined {
 
 export function switchPlan(board: NativeNode[], b: Binding, targetId: string): Plan {
   if (b.peer && !b.accountOffline) {
-    const main=b.active===targetId?{steps:[],binding:b}:singleSwitch(board,b,targetId)
-    const account=b.peer.active===targetId?{steps:[],binding:b.peer}:singleSwitch(board,b.peer,targetId)
-    return {steps:[...main.steps,...account.steps],binding:{...main.binding,peer:account.binding}}
+    const main = b.active === targetId ? { steps: [], binding: b } : singleSwitch(board, b, targetId)
+    const account =
+      b.peer.active === targetId ? { steps: [], binding: b.peer } : singleSwitch(board, b.peer, targetId)
+    return { steps: [...main.steps, ...account.steps], binding: { ...main.binding, peer: account.binding } }
   }
-  return singleSwitch(board,b,targetId)
+  return singleSwitch(board, b, targetId)
 }
 
-function singleSwitch(board:NativeNode[], b:Binding, targetId:string):Plan {
-  const source = b.spaces.find(s => s.id === b.active)
-  const target = b.spaces.find(s => s.id === targetId)
+function singleSwitch(board: NativeNode[], b: Binding, targetId: string): Plan {
+  const source = b.spaces.find((s) => s.id === b.active)
+  const target = b.spaces.find((s) => s.id === targetId)
   requireSafe(source && target && source !== target, '请选择其他已绑定空间。')
   requireSafe(!childrenOf(board, source.folder).length, '当前空间存放目录存在额外条目，请先核对。')
-  const movingOut = childrenOf(board, b.bar).filter(n => !fixed(b, n))
+  const movingOut = childrenOf(board, b.bar).filter((n) => !fixed(b, n))
   const movingIn = childrenOf(board, target.folder)
   return {
     steps: [
@@ -186,7 +212,10 @@ export function simulate(board: NativeNode[], step: Step): void {
     requireSafe(step.kind === 'move', '不支持的书签操作。')
     const siblings = siblingsOf(board, step.id)
     requireSafe(siblings, '待移动条目缺失。')
-    node = siblings.splice(siblings.findIndex(n => n.id === step.id), 1)[0]
+    node = siblings.splice(
+      siblings.findIndex((n) => n.id === step.id),
+      1,
+    )[0]
     requireSafe(node, '待移动条目缺失。')
   }
   childrenOf(board, step.parent).push(node)
@@ -197,51 +226,66 @@ export function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
   const keys = Object.keys(a)
-  return Array.isArray(a) === Array.isArray(b) && keys.length === Object.keys(b).length &&
-    keys.every(k => Object.hasOwn(b, k) && equal(Reflect.get(a, k), Reflect.get(b, k)))
+  return (
+    Array.isArray(a) === Array.isArray(b) &&
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && equal(Reflect.get(a, k), Reflect.get(b, k)))
+  )
 }
 
 export interface ResumeContext {
   read(): Promise<NativeNode[]>
   api: BookmarksApi
   persist(progress: Progress): Promise<void>
-  commit(binding: Binding, board:NativeNode[]): Promise<void>
+  commit(binding: Binding, board: NativeNode[]): Promise<void>
 }
 
 // Intent is durable before the browser call. Accept an exact prefix or one
 // planned move ahead. Never replay against a partial match.
-export async function resume(job: Job & Progress, { read, api, persist, commit }: ResumeContext): Promise<void> {
-  requireSafe(Number.isSafeInteger(job.done) && job.done >= 0 && job.done <= job.steps.length &&
-    job.created && typeof job.created === 'object', '恢复进度无效，已暂停。')
-  requireSafe(job.type !== 'switch' || job.steps.every(s => s.kind === 'move'), '切换任务仅支持移动。')
+export async function resume(
+  job: Job & Progress,
+  { read, api, persist, commit }: ResumeContext,
+): Promise<void> {
+  requireSafe(
+    Number.isSafeInteger(job.done) &&
+      job.done >= 0 &&
+      job.done <= job.steps.length &&
+      job.created &&
+      typeof job.created === 'object',
+    '恢复进度无效，已暂停。',
+  )
+  requireSafe(job.type !== 'switch' || job.steps.every((s) => s.kind === 'move'), '切换任务仅支持移动。')
   const expected = structuredClone(job.before)
   // Check persisted plans too: a corrupt or stale journal must never direct
   // Chrome to move between the device and a Google account.
   const owner = new Map<string, Scope>()
   if (job.binding.peer) {
-    const cut=job.binding.spaces.length+2
-    requireSafe(expected.length===cut*(job.binding.accountOffline?1:2),'事务的书签来源数量已改变。')
-    function mark(n:NativeNode,scope:Scope){
-      requireSafe(!owner.has(n.id),'事务中出现重复的书签 ID。')
-      owner.set(n.id,scope)
-      n.children?.forEach(c=>mark(c,scope))
+    const cut = job.binding.spaces.length + 2
+    requireSafe(expected.length === cut * (job.binding.accountOffline ? 1 : 2), '事务的书签来源数量已改变。')
+    function mark(n: NativeNode, scope: Scope) {
+      requireSafe(!owner.has(n.id), '事务中出现重复的书签 ID。')
+      owner.set(n.id, scope)
+      n.children?.forEach((c) => mark(c, scope))
     }
-    expected.forEach((n,i)=>mark(n,i<cut?'local':'account'))
-    for(const step of job.steps){
-      if(step.kind==='create'){
-        const scope=owner.get(step.parent)
-        requireSafe(scope && !owner.has(step.id),'新增节点的书签来源无效。')
-        owner.set(step.id,scope)
+    expected.forEach((n, i) => mark(n, i < cut ? 'local' : 'account'))
+    for (const step of job.steps) {
+      if (step.kind === 'create') {
+        const scope = owner.get(step.parent)
+        requireSafe(scope && !owner.has(step.id), '新增节点的书签来源无效。')
+        owner.set(step.id, scope)
       } else {
-        requireSafe(owner.has(step.id) && (step.kind==='edit' || owner.get(step.id)===owner.get(step.parent)),
-          '禁止跨本机和账户目录移动书签。')
+        requireSafe(
+          owner.has(step.id) && (step.kind === 'edit' || owner.get(step.id) === owner.get(step.parent)),
+          '禁止跨本机和账户目录移动书签。',
+        )
       }
     }
   }
-  const actualId = (id: string): string => Object.hasOwn(job.created, id) ? (job.created[id] ?? id) : id
-  const materialize = (step: Step): Step => step.kind === 'edit'
-    ? { ...step, id: actualId(step.id) }
-    : { ...step, id: actualId(step.id), parent: actualId(step.parent) }
+  const actualId = (id: string): string => (Object.hasOwn(job.created, id) ? (job.created[id] ?? id) : id)
+  const materialize = (step: Step): Step =>
+    step.kind === 'edit'
+      ? { ...step, id: actualId(step.id) }
+      : { ...step, id: actualId(step.id), parent: actualId(step.parent) }
   for (const step of job.steps.slice(0, job.done)) simulate(expected, materialize(step))
   const changed = '书签在执行期间发生变化。已暂停并保留切换前快照，请核对后重试。'
   for (const raw of job.steps.slice(job.done)) {
@@ -267,8 +311,8 @@ export async function resume(job: Job & Progress, { read, api, persist, commit }
   }
   requireSafe(equal(await read(), expected), changed)
   const binding = structuredClone(job.binding)
-  for (const source of binding.peer && !binding.accountOffline ? [binding,binding.peer] : [binding]) {
+  for (const source of binding.peer && !binding.accountOffline ? [binding, binding.peer] : [binding]) {
     for (const link of source.links) link.native = actualId(link.native)
   }
-  await commit(binding,expected)
+  await commit(binding, expected)
 }

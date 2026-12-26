@@ -206,6 +206,237 @@ function addAccount(h,only=false){
   return {bar,other}
 }
 
+async function dual(){
+  const h=harness()
+  const account=addAccount(h)
+  const view=await h.bridge.preview()
+  const opts={token:view.token,active:'work',selected:['3','5','23','25']}
+  await assert.rejects(h.bridge.bind(opts),/账户/)
+  assert.equal(h.calls.length,0)
+  await h.bridge.bind({...opts,allowAccount:true})
+  return {...h,account,hide(){h.tree[0].children=[h.bar,h.other]},
+    show(){h.tree[0].children=[account.bar,account.other,h.bar,h.other]}}
+}
+
+test('dual capture keeps native origin, maps a new child to its parent and projects a new root once',async()=>{
+  const h=await dual()
+  const b=h.local.binding
+  assert.equal(b.links.length,6)
+  assert.equal(b.peer.links.length,3)
+  assert.equal(h.db.nodes.length,9)
+  assert.equal(h.db.applied.length,1)
+  h.db.nodes.push(node('new','remote root','work'),node('sub','account child','work',
+    b.peer.links.find(l=>l.native==='23').node.id,5000))
+  await h.bridge.sync()
+  assert.equal(h.bar.children.filter(n=>n.title==='remote root').length,1)
+  assert.equal(h.account.bar.children.filter(n=>n.title==='remote root').length,0)
+  assert.equal(h.lookup('23').children.at(-1).title,'account child')
+  await h.bridge.sync()
+  assert.equal(h.db.applied.length,1)
+  await h.api.create({parentId:h.account.bar.id,title:'new account',url:'https://a.test/'})
+  await h.api.create({parentId:h.bar.id,title:'new local',url:'https://b.test/'})
+  await h.bridge.sync()
+  await h.bridge.sync()
+  assert.equal(h.db.applied.length,2)
+  assert.equal(h.db.nodes.length,13)
+  assert.equal(h.local.binding.peer.links.at(-1).node.title,'new account')
+  assert.equal(h.local.binding.links.filter(l=>l.node.title==='new account').length,0)
+})
+
+test('repeated Google toggles preserve both trees, even when the local active space changed',async()=>{
+  const h=await dual()
+  const account=clone(h.account),original=clone(h.tree)
+  for(let i=0;i<3;i++){
+    h.hide()
+    await h.boot().switchTo('home')
+    assert.equal(h.local.binding.accountOffline,true)
+    assert.deepEqual(h.account,account)
+    assert.deepEqual(h.bar.children.map(n=>n.title),['固定','NAS','影音'])
+    h.show()
+    await h.boot().sync()
+    assert.equal(h.local.binding.peer.active,'home')
+    await h.boot().switchTo('work')
+    assert.deepEqual(h.tree,original)
+    assert.equal(h.db.applied.length,1)
+    assert.equal(h.db.nodes.length,9)
+  }
+})
+
+test('root loss during a switch or while offline writes are pending pauses both sides until recovery',async()=>{
+  const h=await dual()
+  const move=h.api.move
+  h.api.move=async(...args)=>{await move(...args);h.hide()}
+  await assert.rejects(h.bridge.switchTo('home'))
+  assert.equal(h.local.binding.active,'work')
+  assert.equal(h.local.binding.peer.active,'work')
+  const pending=clone(h.local.job)
+  await assert.rejects(h.boot().sync(),/队列/)
+  assert.equal(h.local.paused,true)
+  assert.deepEqual(h.local.job,pending)
+  h.api.move=move
+  h.show()
+  await h.boot().sync()
+  assert.equal(h.local.binding.active,'home')
+  assert.equal(h.local.binding.peer.active,'home')
+  h.local.outbox=[{id:'unsent'}]
+  h.hide()
+  await assert.rejects(h.boot().sync(),/队列/)
+  assert.deepEqual(h.local.outbox,[{id:'unsent'}])
+  assert.equal(h.db.wire.length,1)
+})
+
+test('returning account with new IDs must match the complete snapshot and receive separate consent',async()=>{
+  const h=await dual()
+  h.hide()
+  await h.bridge.sync()
+  const rewrite=(n,p='0')=>{
+    n.id='new-'+n.id
+    n.parentId=p
+    n.children?.forEach(child=>rewrite(child,n.id))
+  }
+  rewrite(h.account.bar);rewrite(h.account.other)
+  h.show()
+  const before=clone(h.tree)
+  const issue=await h.bridge.checkSource()
+  assert.equal(h.local.paused,true)
+  assert.ok(issue.reconnectToken)
+  await assert.rejects(h.bridge.reconnectAccount(issue.reconnectToken,false))
+  h.account.bar.children[0].title='unexpected'
+  assert.equal((await h.bridge.checkSource()).reconnectToken,undefined)
+  await assert.rejects(h.bridge.reconnectAccount(issue.reconnectToken,true))
+  h.account.bar.children[0].title='账户目录'
+  await h.bridge.reconnectAccount(issue.reconnectToken,true)
+  assert.equal(h.local.paused,true)
+  assert.deepEqual(h.tree,before)
+  await h.bridge.switchTo('home');await h.bridge.switchTo('work')
+  assert.deepEqual(h.tree,before)
+  assert.equal(h.db.wire.length,1)
+})
+
+test('later consent to add the other source leaves the original binding and offline state intact',async()=>{
+  const h=harness()
+  await h.enable()
+  const old=clone(h.local.binding), backup=clone(h.local.initialBackup)
+  const pair=addAccount(h)
+  pair.bar.children[1].title='飞书'
+  pair.bar.children[1].url=h.lookup('5').url
+  assert.equal(await h.bridge.additionalSource(),'account')
+  const preview=await h.bridge.previewAdditional()
+  assert.equal(preview.joining,true)
+  assert.equal(preview.items[1].protected,true)
+  const opts={token:preview.token,active:'work',selected:['23']}
+  await assert.rejects(h.bridge.bind(opts),/账户/)
+  await assert.rejects(h.bridge.bind({...opts,allowAccount:true,selected:['25']}),/受保护/)
+  assert.deepEqual(h.local.binding,old)
+  await h.bridge.bind({...opts,allowAccount:true})
+  assert.equal(h.local.binding.clientId,old.clientId)
+  assert.deepEqual(h.local.binding.links,old.links)
+  assert.deepEqual(h.local.initialBackup,backup)
+  assert.deepEqual(h.local.binding.peer.fixed,['25'])
+  assert.equal(h.db.nodes.filter(n=>n.title==='飞书').length,1)
+})
+
+test('interrupted dual onboarding resumes verified folder creation without creating duplicates',async()=>{
+  const h=harness()
+  addAccount(h)
+  const {token}=await h.bridge.preview()
+  const create=h.api.create
+  h.api.create=async(fields)=>{
+    if(h.calls.length===5) throw Error('interrupt')
+    return create(fields)
+  }
+  await assert.rejects(h.bridge.bind({token,active:'work',selected:['5','25'],allowAccount:true}),/interrupt/)
+  assert.equal(h.local.binding,undefined)
+  assert.equal(h.local.joinJob.created.length,5)
+  assert.equal(h.db.wire.length,0)
+  h.api.create=create
+  await h.boot().retryJoin()
+  assert.equal(h.local.joinJob,null)
+  assert.equal(h.local.binding.peer.active,'work')
+  assert.equal(h.db.wire.length,1)
+  assert.equal(h.db.nodes.length,5)
+})
+
+test('initial exact matches reuse existing daemon rows but same URLs at different paths stay distinct',async()=>{
+  const h=harness()
+  const {bar}=addAccount(h)
+  const root=branch('server-folder','开发','work',null,1024)
+  h.db.nodes.push(root,{...node('server-child','GitLab','work',root.id),url:h.lookup('4').url})
+  bar.children[1].url=h.lookup('4').url
+  const preview=await h.bridge.preview()
+  await h.bridge.bind({token:preview.token,active:'work',selected:['3','25'],allowAccount:true})
+  assert.equal(h.local.binding.links.find(l=>l.native==='3').node.id,root.id)
+  assert.equal(h.local.binding.links.find(l=>l.native==='4').node.id,'server-child')
+  assert.equal(h.db.nodes.filter(n=>n.url===h.lookup('4').url).length,2)
+  assert.equal(h.db.nodes.filter(n=>n.title==='开发').length,1)
+  await h.bridge.sync()
+  assert.equal(h.db.wire.length,1)
+})
+
+test('an account folder arriving incrementally remains protected while Chrome populates it',async()=>{
+  const h=await dual()
+  const {id}=await h.api.create({parentId:h.account.bar.id,title:'开发'})
+  await h.bridge.sync()
+  assert(h.local.binding.peer.fixed.includes(id))
+  await h.api.create({parentId:id,title:'GitLab',url:h.lookup('4').url})
+  await h.bridge.sync()
+  assert.equal(h.db.wire.length,1)
+  assert.equal(h.db.nodes.filter(n=>n.title==='GitLab').length,1)
+})
+
+test('partial fixed ID replacement or moving a fixed child into a managed tree never uploads it',async()=>{
+  for(const mutation of ['replace','move']){
+    const h=harness()
+    addAccount(h)
+    const {token}=await h.bridge.preview()
+    await h.bridge.bind({token,active:'work',selected:['5','23'],allowAccount:true})
+    const saved=clone(h.local.sourceSnapshot)
+    if(mutation==='replace')h.lookup('3').id='new'
+    else await h.api.move('4',{parentId:h.bar.id})
+    await assert.rejects(h.bridge.sync(),/固定/)
+    assert.equal(h.local.paused,true)
+    assert.deepEqual(h.local.sourceSnapshot,saved)
+    assert.equal(h.db.wire.length,1)
+  }
+})
+
+test('an interrupted two-sided attach only creates the missing space directory on retry',async()=>{
+  const h=await dual()
+  h.db.spaces.push({id:'new',name:'学习'})
+  const create=h.api.create
+  h.api.create=async fields=>{
+    if(fields.parentId===h.local.binding.peer.store)throw Error('account disconnected')
+    return create(fields)
+  }
+  await assert.rejects(h.bridge.attach('new'),/disconnected/)
+  assert.equal(h.local.attachJob.created.length,1)
+  h.api.create=create
+  await h.boot().retryJoin()
+  assert.equal(h.local.attachJob,null)
+  for(const side of [h.local.binding,h.local.binding.peer]){
+    assert.equal(h.lookup(side.store).children.filter(n=>n.title==='学习').length,1)
+    assert.equal(side.spaces.at(-1).id,'new')
+  }
+  await h.bridge.switchTo('new')
+  assert.equal(h.local.binding.peer.active,'new')
+})
+
+test('after fixed-only account recovery the same returning account store is reused with consent',async()=>{
+  const h=await loseAccount({restored:true})
+  await h.bridge.checkSource()
+  const preview=await h.bridge.localMigration.preview()
+  await h.bridge.localMigration.confirm(preview.token,true)
+  h.local.paused=false
+  h.tree[0].children.push(h.account.bar,h.account.other)
+  const before=clone(h.tree)
+  const additional=await h.bridge.previewAdditional()
+  assert(additional.items.every(item=>item.protected))
+  await h.bridge.bind({token:additional.token,active:'work',allowAccount:true,selected:[]})
+  assert.deepEqual(h.tree,before)
+  assert.deepEqual(h.db.wire,[])
+  assert.equal(h.local.binding.peer.store,h.local.migrationBackup.old.store)
+})
+
 // The original account and the replacement local roots do not share IDs.
 async function loseAccount({restored=false,managed=false,legacy=false}={}){
   const h=harness()
@@ -376,7 +607,7 @@ test('two stores default to local, explicit account round trip leaves local root
   const view=await h.bridge.preview()
   assert.equal(view.scope,'local')
   assert.deepEqual(view.choices,[{scope:'local',count:3},{scope:'account',count:2}])
-  assert.deepEqual(view.items.map(n=>n.id),['9','3','5'])
+  assert.deepEqual(view.items.map(n=>n.id),['9','3','5','23','25'])
   const account=await h.bridge.preview('account')
   assert.equal(account.scope,'account')
   assert.deepEqual(account.items.map(n=>n.id),['23','25'])

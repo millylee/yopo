@@ -84,3 +84,12 @@ test('a late duplicate in the opposite bar is neither uploaded nor deleted',()=>
   assert(captured.binding.peer.fixed.includes('new'))
   assert.deepEqual(collect(board,captured.binding).changes,[])
 })
+
+test('an unowned remote copy of a fixed bookmark is never projected a second time',()=>{
+  const {board,b,remote}=fixture()
+  remote.nodes.push({...row('copy'),title:'lfixed'})
+  const plan=projection(board,b,remote)
+  assert.deepEqual(plan.steps,[])
+  assert(!plan.binding.links.some(l=>l.node.id==='copy'))
+  assert.deepEqual(projection(board,plan.binding,remote).steps,[])
+})
