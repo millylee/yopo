@@ -9,7 +9,7 @@ Yopo 是一个本地优先的多空间书签管理和网址导航工具。安装
 
 首版采用[原生书签移动模式](docs/architecture.md#原生书签切换)。切换时将原空间条目收进浏览器的 Yopo 目录，再把目标空间条目移入书签栏。非激活空间的书签仍可在书签管理器中搜索到。
 
-**0.2.0 预览版**　当前面向 Windows x64。导航页嵌入 Rust 程序。扩展使用 WXT、TypeScript 和 React，支持 Chrome / Edge MV3、Firefox MV3 / MV2。Chromium MV2 仅为兼容构建。首次接入请先用测试配置文件验证往返切换，并在浏览器中导出原有书签。
+**扩展 0.3.0、服务 0.2.0**　当前面向 Windows x64。导航页嵌入 Rust 程序。扩展使用 WXT、TypeScript 和 React，支持 Chrome / Edge MV3、Firefox MV3 / MV2。Chromium MV2 仅为兼容构建。首次接入请先用测试配置文件验证往返切换，并在浏览器中导出原有书签。
 
 **已有 Chrome 用户**　保持原加载路径，构建后在扩展管理页点 Yopo 的「重新加载」。请勿卸载或改为加载 `.output` 目录，避免浏览器分配新的扩展 ID。0.2 保留原有 Native Host 名称、SQLite 数据和扩展本地存储键。详见[升级说明](docs/operations.md#从旧版升级)。
 
@@ -59,7 +59,7 @@ pnpm build:all
 
 Firefox 使用 `.\scripts\register-host.ps1 -Browser Firefox` 注册新版 Host，在 `about:debugging#/runtime/this-firefox` 临时加载 `apps/extension/.output/firefox-mv3/manifest.json` 或 MV2 对应文件。同一配置文件只能选择一个版本。详见[目标矩阵和测试方法](apps/extension/README.md)。
 
-Chrome 优先使用本机书签。接入账户书签或 Firefox 书签前请核对浏览器自身的同步设置，避免所有空间和切换操作被同步到其他设备。跨空间拖动会暂停并要求核对。不要手动清空 Yopo 管理目录。
+Chrome 和 Edge 将可用的本机与账户条目放在同一份预览中。授权后只需选择空间。已绑定一套目录时，点击「接入新增书签」可以追加另一套，无需重装。已存在的疑似副本保留原位，Yopo 不自动清理。账户侧移动可能由浏览器同步到其他设备，详见[同步开关与恢复](docs/operations.md#关闭-google-书签同步后)。请勿手动清空 Yopo 管理目录。
 
 ## 同步与验证
 
