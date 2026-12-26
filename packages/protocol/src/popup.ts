@@ -1,6 +1,22 @@
-import type { BindOptions, Preview, Scope, Space } from '@yopo/bookmark-core';
+import type { Scope } from './native.ts'
+import type { Space } from './library.ts'
 
-export type { Preview, Scope, Space };
+export interface Preview {
+  token: string
+  scope: Scope
+  choices: { scope: Scope; count: number }[]
+  spaces: Space[]
+  total: number
+  items: { id: string; title: string; allowed: boolean }[]
+}
+
+export interface BindOptions {
+  token: string
+  active: string
+  selected: string[]
+  allowAccount?: boolean
+  allowFirefox?: boolean
+}
 
 // Native Host requests and the worker's internal queue never pass through the popup.
 export interface Status {

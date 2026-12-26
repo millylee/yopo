@@ -1,18 +1,10 @@
-// The browser adapter translates browser-specific flags and root names only.
-// Missing Chromium metadata must never imply that a folder is local.
-export type Scope = 'local' | 'account' | 'firefox'
+import type { ApplyRequest, Binding, Change, InitialBinding, NativeNode, NativeRequest, NodeRecord, Scope, Space } from '@yopo/protocol'
 
-export interface NativeNode {
-  id: string
-  title: string
-  url?: string
-  parentId?: string
-  children?: NativeNode[]
-  folderType?: string
-  source?: 'chromium' | 'firefox'
-  syncing?: boolean
-  unmodifiable?: string
-}
+// Retain the original type exports for consumers of @yopo/bookmark-core.
+export type {
+  Space, BoundSpace, NodeRecord, Change, Scope, NativeNode, Link,
+  InitialBinding, Binding, ApplyRequest, BackupRequest, NativeRequest, RemoteState, NativeResponse, Preview, BindOptions,
+} from '@yopo/protocol'
 
 export type Folder = NativeNode & { children: NativeNode[] }
 
@@ -36,65 +28,6 @@ export interface BookmarksApi {
   create(fields: NativeFields & { parentId: string }): Promise<{ id: string }>
 }
 
-export interface Space {
-  id: string
-  name: string
-}
-
-export interface BoundSpace extends Space {
-  folder: string
-}
-
-export interface NodeRecord {
-  id: string
-  spaceId: string
-  parentId: string | null
-  type: 'folder' | 'bookmark'
-  title: string
-  url: string
-  sort: number
-  deletedAt: number | null
-}
-
-export interface Link {
-  native: string
-  node: NodeRecord
-}
-
-export interface InitialBinding {
-  clientId: string
-  scope?: Scope  // absent on pre-scope Chromium installs
-  bar: string
-  other: string
-  active: string
-  fixed: string[]
-  spaces: Space[]
-}
-
-export interface Binding extends InitialBinding {
-  store: string
-  archive: string
-  spaces: BoundSpace[]
-  links: Link[]
-}
-
-export interface Preview {
-  token: string
-  scope: Scope
-  choices: { scope: Scope; count: number }[]
-  spaces: Space[]
-  total: number
-  items: { id: string; title: string; allowed: boolean }[]
-}
-
-export interface BindOptions {
-  token: string
-  active: string
-  selected: string[]
-  allowAccount?: boolean
-  allowFirefox?: boolean
-}
-
 export interface SyncOptions {
   wake?: boolean
   approved?: string[]
@@ -103,11 +36,6 @@ export interface SyncOptions {
 export interface CaptureOptions {
   approved?: string[]
   seed?: NodeRecord[]
-}
-
-export interface Change {
-  before: NodeRecord | null
-  after: NodeRecord
 }
 
 export type Capture =
@@ -140,45 +68,6 @@ export interface Backup {
   binding: Binding
   at: number
 }
-
-export interface ApplyRequest {
-  action: 'apply'
-  id: string
-  clientId: string
-  changes: Change[]
-  wake?: boolean
-}
-
-export interface BackupRequest {
-  action: 'backup'
-  reason: 'initial' | 'switch'
-  id: string
-  clientId: string
-  wake: boolean
-  backup: { before: NativeNode[]; binding: InitialBinding | Binding }
-}
-
-export type NativeRequest =
-  | { action: 'open' }
-  | { action: 'state'; offset: number; wake: boolean }
-  | { action: 'watch'; revision: number; wake: boolean }
-  | BackupRequest
-  | ApplyRequest
-
-export interface RemoteState {
-  spaces: Space[]
-  revision: number
-  nodes: NodeRecord[]
-  nextOffset?: number | null
-  url?: string
-}
-
-export type NativeResponse =
-  | { ok: false; error: string }
-  | { ok: true; url: string }
-  | { ok: true; status: 'committed' | 'queued'; revision?: number }
-  | ({ ok: true } & RemoteState)
-  | { ok: true; revision?: number }
 
 // Keep the storage shape stable across background worker restarts and upgrades.
 // The job and its progress live in separate keys to avoid rewriting the snapshot

@@ -1,0 +1,78 @@
+import type { BoundSpace, Space, NodeRecord, Change } from './library.ts'
+
+// The browser adapter translates browser-specific flags and root names only.
+// Missing Chromium metadata must never imply that a folder is local.
+export type Scope = 'local' | 'account' | 'firefox'
+
+export interface NativeNode {
+  id: string
+  title: string
+  url?: string
+  parentId?: string
+  children?: NativeNode[]
+  folderType?: string
+  source?: 'chromium' | 'firefox'
+  syncing?: boolean
+  unmodifiable?: string
+}
+
+export interface Link {
+  native: string
+  node: NodeRecord
+}
+
+export interface InitialBinding {
+  clientId: string
+  scope?: Scope  // absent on pre-scope Chromium installs
+  bar: string
+  other: string
+  active: string
+  fixed: string[]
+  spaces: Space[]
+}
+
+export interface Binding extends InitialBinding {
+  store: string
+  archive: string
+  spaces: BoundSpace[]
+  links: Link[]
+}
+
+export interface ApplyRequest {
+  action: 'apply'
+  id: string
+  clientId: string
+  changes: Change[]
+  wake?: boolean
+}
+
+export interface BackupRequest {
+  action: 'backup'
+  reason: 'initial' | 'switch'
+  id: string
+  clientId: string
+  wake: boolean
+  backup: { before: NativeNode[]; binding: InitialBinding | Binding }
+}
+
+export type NativeRequest =
+  | { action: 'open' }
+  | { action: 'state'; offset: number; wake: boolean }
+  | { action: 'watch'; revision: number; wake: boolean }
+  | BackupRequest
+  | ApplyRequest
+
+export interface RemoteState {
+  spaces: Space[]
+  revision: number
+  nodes: NodeRecord[]
+  nextOffset?: number | null
+  url?: string
+}
+
+export type NativeResponse =
+  | { ok: false; error: string }
+  | { ok: true; url: string }
+  | { ok: true; status: 'committed' | 'queued'; revision?: number }
+  | ({ ok: true } & RemoteState)
+  | { ok: true; revision?: number }

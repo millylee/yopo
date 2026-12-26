@@ -8,5 +8,10 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "typescript": "~5.9.3" }
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  },
+  "dependencies": {
+    "@yopo/protocol": "workspace:*"
+  }
 }

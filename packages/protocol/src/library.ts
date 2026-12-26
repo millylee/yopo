@@ -1,0 +1,24 @@
+export interface Space {
+  id: string
+  name: string
+}
+
+export interface BoundSpace extends Space {
+  folder: string
+}
+
+export interface NodeRecord {
+  id: string
+  spaceId: string
+  parentId: string | null
+  type: 'folder' | 'bookmark'
+  title: string
+  url: string
+  sort: number
+  deletedAt: number | null
+}
+
+export interface Change {
+  before: NodeRecord | null
+  after: NodeRecord
+}

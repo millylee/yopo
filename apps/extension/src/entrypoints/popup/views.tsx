@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PopupRequest, Preview, Scope, Status } from '../../protocol';
+import type { PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
 type Actions = { send: (message: PopupRequest) => void };
 

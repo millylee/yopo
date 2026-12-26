@@ -1,33 +1,11 @@
+import { isObject, isRemoteState } from '@yopo/protocol'
 import { boardFrom, canManage, equal, requireSafe, resume, rootOptions, roots, snapshotNode, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import type {
   ApplyRequest, BackupRequest, Binding, BindOptions, BoundSpace, BridgeOptions, CaptureOptions,
   InitialBinding, Job, NativeNode, NativeRequest, NodeRecord, Plan, Preview, Progress, RemoteState,
-  Scope, Space, SyncOptions,
+  Scope, SyncOptions,
 } from './types.ts'
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function isSpace(value: unknown): value is Space {
-  return isObject(value) && typeof value.id === 'string' && typeof value.name === 'string'
-}
-
-function isNode(value: unknown): value is NodeRecord {
-  return isObject(value) && typeof value.id === 'string' && typeof value.spaceId === 'string' &&
-    (value.parentId === null || typeof value.parentId === 'string') &&
-    (value.type === 'folder' || value.type === 'bookmark') &&
-    typeof value.title === 'string' && typeof value.url === 'string' && Number.isFinite(value.sort) &&
-    (value.deletedAt === null || Number.isSafeInteger(value.deletedAt))
-}
-
-function isPage(value: Record<string, unknown>): value is Record<string, unknown> & RemoteState {
-  return Number.isSafeInteger(value.revision) &&
-    Array.isArray(value.spaces) && value.spaces.every(isSpace) &&
-    Array.isArray(value.nodes) && value.nodes.every(isNode) &&
-    (value.nextOffset == null || Number.isSafeInteger(value.nextOffset))
-}
 
 export class Bridge {
   private readonly storage: BridgeOptions['storage']
@@ -49,7 +27,7 @@ export class Bridge {
     requireSafe(isObject(data) && data.ok === true,
       isObject(data) && typeof data.error === 'string' ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
     if (message.action === 'open') requireSafe(typeof data.url === 'string', '未返回本机导航地址。')
-    if (message.action === 'state') requireSafe(isPage(data), '书签数据格式无效，已暂停。')
+    if (message.action === 'state') requireSafe(isRemoteState(data), '书签数据格式无效，已暂停。')
     if (message.action === 'apply') requireSafe(data.status === 'queued' || data.status === 'committed', '服务未确认操作。')
     return data
   }

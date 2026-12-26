@@ -16,7 +16,8 @@
     "@yopo/bookmark-core": "workspace:*",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "webextension-polyfill": "^0.12.0"
+    "webextension-polyfill": "^0.12.0",
+    "@yopo/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24",

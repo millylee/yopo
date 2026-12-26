@@ -3,7 +3,7 @@ import { browser } from 'wxt/browser'
 import { Bridge } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { badge, nativeWatcher, send, storage } from '../adapters/runtime'
-import type { PopupRequest, PopupResult, PopupResponse, Status } from '../protocol'
+import type { PopupRequest, PopupResult, PopupResponse, Status } from '@yopo/protocol'
 
 const alarm = 'yopo-reconcile'
 type Request = PopupRequest | {cmd:'event'}

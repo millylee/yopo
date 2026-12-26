@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
-import type { PopupRequest, PopupResponse, PopupResult, Preview, Status } from '../../protocol';
+import type { PopupRequest, PopupResponse, PopupResult, Preview, Status } from '@yopo/protocol';
 import { Manage, Setup, Welcome } from './views';
 import './style.css';
 
