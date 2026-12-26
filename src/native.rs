@@ -167,15 +167,23 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
         matches!(action, "state" | "open" | "apply" | "backup" | "watch"),
         "未知消息"
     );
+    // Only a negative reply from the daemon is a known rejection. A transport
+    // error can also mean that the commit succeeded and the reply was lost.
+    let reply = |mut v: Value| {
+        if req["transfer"] == true && v["ok"] == false {
+            v["rejected"] = json!(true);
+        }
+        v
+    };
     if let Ok(v) = send(dir, &req).await {
-        return Ok(v);
+        return Ok(reply(v));
     }
     ensure!(action != "watch", "服务已断开");
     if (wake_allowed || !dir.join("stopped").exists())
         && wake(dir).await.is_ok()
         && let Ok(v) = send(dir, &req).await
     {
-        return Ok(v);
+        return Ok(reply(v));
     }
     if action == "apply" && req["transfer"] != true {
         return queue(dir, &req);

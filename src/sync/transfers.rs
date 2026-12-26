@@ -3,12 +3,44 @@
 use super::{Bundle, Library, Snapshot};
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct Moves {
     pub nodes: BTreeSet<String>,
     pub spaces: BTreeSet<String>,
+}
+
+impl Moves {
+    // A second device may have moved and then deleted the same bookmark
+    // while we were offline. Count against the original live population,
+    // including regular deletions from the same space in this exchange.
+    pub(super) fn check_removals(&self, before: &Library, after: &Library) -> Result<()> {
+        if self.nodes.is_empty() {
+            return Ok(());
+        }
+        let mut totals = BTreeMap::<&str, (usize, usize)>::new();
+        for (id, node) in &before.nodes {
+            if node.deleted_at.is_some() || !self.spaces.contains(&node.space_id) {
+                continue;
+            }
+            let (live, removed) = totals.entry(&node.space_id).or_default();
+            *live += 1;
+            if after
+                .nodes
+                .get(id)
+                .context("合并后缺少转移节点")?
+                .deleted_at
+                .is_some()
+            {
+                *removed += 1;
+            }
+        }
+        for (live, removed) in totals.into_values() {
+            crate::model::check_removals(removed, live)?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn align(db: &Connection, local: &mut Library, incoming: &mut Bundle) -> Result<Moves> {

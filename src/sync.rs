@@ -110,7 +110,8 @@ impl Bundle {
             serde_json::from_slice(bytes)?
         };
         ensure!(
-            file.schema == 1 && file.spaces.len() <= 256,
+            (file.schema == 1 || (file.schema == 2 && file.spaces.contains_key(PUBLIC)))
+                && file.spaces.len() <= 256,
             "远端书签库版本或大小不受支持"
         );
         for (id, snap) in &file.spaces {
@@ -351,6 +352,11 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
             next.spaces.len() <= 256 && upload.spaces.len() <= 256,
             "空间总数超过 256"
         );
+        // Schema 1 writers discard the builtin marker when reserializing JSON.
+        // Fence them out only when a shared file actually contains public.
+        if upload.spaces.contains_key(PUBLIC) {
+            upload.schema = 2;
+        }
     }
     // Check the entire proposed local and remote trees before sending any PUT.
     // A missing or excluded half of a move must never be committed on its own.
@@ -359,6 +365,7 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
         "转移涉及未加入同一书签库的空间，已暂停同步"
     );
     validate(&next.nodes, &next.spaces)?;
+    moves.check_removals(&lib, &next)?;
     upload.owners()?;
     for id in &accepted {
         upload.spaces[id].check(id)?;

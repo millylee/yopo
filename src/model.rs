@@ -162,6 +162,16 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builtin: bool,
 }
+
+pub fn check_removals(removed: usize, live: usize) -> Result<()> {
+    ensure!(
+        removed == 0
+            || (removed < live && removed <= 50 && (live < 10 || removed * 10 <= live * 3)),
+        "远端将移除 {removed} 个条目，已暂停自动合并，请核对后选择版本"
+    );
+    Ok(())
+}
+
 impl Snapshot {
     pub fn check(&self, id: &str) -> Result<()> {
         ensure!(
@@ -215,11 +225,7 @@ impl Snapshot {
             }
             out.nodes.insert(id.clone(), merged);
         }
-        ensure!(
-            removed == 0
-                || (removed < live && removed <= 50 && (live < 10 || removed * 10 <= live * 3)),
-            "远端将移除 {removed} 个条目，已暂停自动合并，请核对后选择版本"
-        );
+        check_removals(removed, live)?;
         out.check(&self.space.id)?;
         Ok(out)
     }

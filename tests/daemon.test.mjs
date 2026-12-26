@@ -9,12 +9,12 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
 const exe = process.env.YOPO_EXE || resolve('target/debug', process.platform === 'win32' ? 'yopo.exe' : 'yopo')
-function profile(t) {
+function profile(t, executable=exe) {
   const dir = mkdtempSync(join(tmpdir(),'yopo-test-'))
   const env = {...process.env,YOPO_DATA_DIR:dir,YOPO_PORT:'0'}
   let child, base
   function cli(name, input){
-    const proc = spawnSync(exe,[name],{env,input,timeout:15000,windowsHide:true,maxBuffer:2**21})
+    const proc = spawnSync(executable,[name],{env,input,timeout:15000,windowsHide:true,maxBuffer:2**21})
     assert.equal(proc.status,0,String(proc.stderr))
     return proc.stdout
   }
@@ -38,7 +38,7 @@ function profile(t) {
   return {
     get base(){return base},dir,stop,request,
     async start(){
-      child=spawn(exe,['serve'],{env,windowsHide:true})
+      child=spawn(executable,['serve'],{env,windowsHide:true})
       const ready=await new Promise((ok,no)=>{
         child.stdout.once('data',d=>ok(String(d)))
         child.stderr.once('data',d=>no(Error(String(d))))
@@ -93,6 +93,9 @@ test('transactional Web/native transfer validates the full tree, deduplicates an
   await reject(batch(...steps))
   await reject(transfer(undefined,...steps))
   await reject(transfer(rev-1,...steps))
+  const refused=a.native(transfer(rev-1,...steps))
+  assert.equal(refused.ok,false)
+  assert.equal(refused.rejected,true,'a daemon response distinguishes a refusal from an uncertain write')
   await reject(transfer(rev,...steps.slice(1))) // missing grandchild
   await reject(transfer(rev,...steps,steps[0]))
   await reject(transfer(rev,change(leaf)))
@@ -117,7 +120,9 @@ test('transactional Web/native transfer validates the full tree, deduplicates an
   for(const n of nodes)assert.deepEqual(restored.nodes.find(item=>item.id===n.id),n)
   assert(restored.nodes.find(n=>n.id===imported.id).deletedAt)
   await a.stop()
-  assert.equal(a.native({...transfer(restored.revision,...steps),wake:false}).ok,false)
+  const offline=a.native({...transfer(restored.revision,...steps),wake:false})
+  assert.equal(offline.ok,false)
+  assert.equal(offline.rejected,undefined,'transport failures are not definitive rejections')
   await a.start()
   assert.deepEqual((await a.send()).nodes,restored.nodes,'offline native transfer must not replay via inbox')
 })
@@ -300,9 +305,73 @@ function readLibrary(files,kind='webdav'){
   const file=files.get(libraryPath(kind))
   assert.ok(file,'expected a shared library object at '+libraryPath(kind))
   const library=JSON.parse(file.value)
-  assert.equal(library.schema,1)
+  assert.equal(library.schema,library.spaces.public ? 2 : 1)
+  for(const snapshot of Object.values(library.spaces))assert.equal(snapshot.schema,1)
   return library.spaces
 }
+
+test('only a shared library with public upgrades to v2 and fences out v1 writers',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t),config=defaultConfig('webdav',url)
+    await a.start()
+    await a.send({action:'configure',kind:'local',spaceId:'public'})
+    await a.send(batch(change(bookmark('kept'))))
+    await a.send(config)
+    await a.send(syncDefault)
+    assert.equal(readLibrary(files).public,undefined)
+    await a.send({action:'configure',kind:'inherit',spaceId:'public'})
+    await a.send(syncDefault)
+    const shared=readLibrary(files)
+    assert.equal(shared.public.builtin,true)
+    assert.deepEqual(shared.work.nodes.kept,bookmark('kept'))
+    const original=files.get(libraryPath('webdav'))
+    // Exercise a real pre-upgrade binary when one is supplied by a release check.
+    if(process.env.YOPO_LEGACY_EXE){
+      const legacy=profile(t,process.env.YOPO_LEGACY_EXE)
+      await legacy.start()
+      await legacy.send(batch(change(bookmark('legacy-write','home'))))
+      await legacy.send(config)
+      const reply=await legacy.request(syncDefault)
+      assert.equal(reply.ok,false)
+      assert.match(reply.error,/格式|版本/)
+      assert.deepEqual(files.get(libraryPath('webdav')),original)
+      assert.deepEqual((await legacy.send()).nodes,[bookmark('legacy-write','home')])
+    }
+    await a.send(syncDefault)
+    assert.deepEqual(files.get(libraryPath('webdav')),original)
+  })
+
+test('move followed by deletion cannot bypass offline bulk removal limits',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
+    const all=Array.from({length:10},(_,i)=>bookmark('keep'+i))
+    await a.start()
+    await a.send(batch(...all.map(n=>change(n))))
+    await a.send(config)
+    await a.send(syncDefault)
+    await b.start()
+    await b.send(config)
+    await b.send(syncDefault)
+    const before=await b.send()
+    await b.stop()
+    // Two regular deletions and two transferred tombstones are 40% together.
+    const moves=all.slice(0,2).map(n=>move(n,'public'))
+    await a.send(transfer((await a.send()).revision,...moves))
+    const remove=[...moves.map(c=>c.after),...all.slice(2,4)]
+    await a.send(batch(...remove.map(n=>change({...n,deletedAt:1234},n))))
+    await a.send(syncDefault)
+    const file=files.get(libraryPath('webdav'))
+    await b.start()
+    const response=await b.request(syncDefault)
+    assert.equal(response.ok,false)
+    assert.match(response.error,/移除 4 个条目/)
+    const unchanged=await b.send()
+    assert.deepEqual(unchanged.nodes,before.nodes)
+    assert.equal(unchanged.revision,before.revision)
+    assert.deepEqual(files.get(libraryPath('webdav')),file)
+  })
 
 for(const kind of ['webdav','s3']){
   test(kind+' shared library moves a full tree in both directions by stable ID',
