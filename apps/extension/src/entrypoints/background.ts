@@ -1,7 +1,9 @@
 import { defineBackground } from 'wxt/utils/define-background'
 import { browser } from 'wxt/browser'
-import { Bridge } from '@yopo/bookmark-core'
+import { Bridge, NativeDragPending } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
+import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
+import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
 import { badge, nativeWatcher, send, storage } from '../adapters/runtime'
 import {
   PUBLIC_SPACE,
@@ -73,24 +75,44 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
 
 export default defineBackground(() => {
   const api = browser.bookmarks
+  const events = new NativeEvents({
+    schedule: () => schedule('local'),
+    read: () => browser.storage.local.get(['binding', 'privateIndex', 'sourceSnapshot', 'nativeInput']),
+    write: (nativeInput) =>
+      nativeInput ? browser.storage.local.set({ nativeInput }) : browser.storage.local.remove('nativeInput'),
+  })
+  const tracked = ownBookmarkEvents(
+    bookmarkAdapter(api, import.meta.env.FIREFOX ? 'firefox' : 'chromium'),
+    events,
+  )
   const bridge = new Bridge({
     storage,
     send,
-    api: bookmarkAdapter(api, import.meta.env.FIREFOX ? 'firefox' : 'chromium'),
+    api: tracked.api,
+    beforeCapture: (tree, binding) => events.beforeCapture(tree, binding),
   })
-  const watcher = nativeWatcher(schedule)
+  const watcher = nativeWatcher(() => schedule())
   async function status() {
+    await events.ready
+    if (events.importNotice) return { ...(await readStatus(undefined)), problem: events.importNotice }
     const issue = await bridge.checkSource()
     if (issue) {
       watcher.stop()
       await badge('Ⅱ')
     }
     const value = await readStatus(issue)
+    if (!issue && value.active && !value.job) {
+      try {
+        value.review = await bridge.nativeReview()
+      } catch (error) {
+        value.problem ??= error instanceof Error ? error.message : String(error)
+      }
+    }
     if (!issue && value.active && !value.unified) value.additionalSource = await bridge.additionalSource()
     return value
   }
   let queue: Promise<void> = Promise.resolve()
-  let scheduled = false
+  let scheduled: 'local' | 'refresh' | undefined
   function enqueue<T>(work: () => Promise<T>) {
     const task = queue.then(work)
     queue = task.then(
@@ -119,6 +141,15 @@ export default defineBackground(() => {
         await badge('Ⅱ')
         return await status()
       }
+      await events.begin(
+        message.cmd === 'event'
+          ? 'auto'
+          : message.cmd === 'sync' || message.cmd === 'resume'
+            ? 'sync'
+            : message.cmd === 'resolveNative'
+              ? 'confirm'
+              : 'command',
+      )
       if (message.cmd === 'previewLocal') return await bridge.localMigration.preview()
       if (message.cmd === 'reconnectAccount') {
         await bridge.reconnectAccount(message.token, message.confirmed)
@@ -155,6 +186,9 @@ export default defineBackground(() => {
         case 'sync':
           await bridge.sync({ approved: message.approved || [] })
           break
+        case 'resolveNative':
+          await bridge.resolveNative(message.token, message.choice, message.confirmed)
+          break
         case 'resume':
           if (joinJob || attachJob) await bridge.retryJoin()
           else await bridge.sync()
@@ -165,12 +199,24 @@ export default defineBackground(() => {
         default:
           throw new Error('未知请求。')
       }
+      events.complete()
       if (message.cmd === 'resume' && (await bridge.checkSource())) return await status()
       await storage.set(message.cmd === 'resume' ? { problem: null, paused: false } : { problem: null })
-      await badge('')
       await watcher.start()
-      return await status()
+      const result = await status()
+      if (!result.scopeIssue) await badge(result.review ? '?' : '')
+      return result
     } catch (error) {
+      if (error instanceof NativeDragPending) {
+        events.complete()
+        await storage.set(message.cmd === 'resume' ? { problem: null, paused: false } : { problem: null })
+        await badge('?')
+        return status()
+      }
+      if (error instanceof InputBusy) {
+        if (message.cmd === 'event') return {}
+        throw error
+      }
       if (message.cmd === 'resume' || message.cmd === 'migrateLocal') await storage.set({ paused: true })
       if (message.cmd === 'event' && (await bridge.checkSource())) return await status()
       if (!['preview', 'open', 'status', 'checkHost'].includes(message.cmd)) {
@@ -180,21 +226,30 @@ export default defineBackground(() => {
       throw error
     }
   }
-  function schedule() {
-    if (scheduled) return
-    scheduled = true
+  function schedule(kind: 'local' | 'refresh' = 'refresh') {
+    if (scheduled) {
+      if (kind === 'refresh') scheduled = kind
+      return
+    }
+    scheduled = kind
     void enqueue(async () => {
-      scheduled = false
+      // A manual sync or switch ahead of this timer may already have consumed
+      // the same burst. Never discard an independent watcher or alarm refresh.
+      const consumed = scheduled === 'local' && !events.pending
+      scheduled = undefined
+      if (consumed) return
       await run({ cmd: 'event' })
     })
   }
 
   // Register synchronously for MV3 worker and Firefox event-page wakeups.
   async function manage(message: ManagerRequest) {
+    await events.begin('command')
     if (message.cmd === 'manager') return bridge.manager()
     if (message.cmd === 'planMove') return bridge.planMove(message.ids, message.destination, message.stamp)
     if (message.cmd !== 'applyMove') throw new Error('未知的管理请求。')
     const result = await bridge.applyMove(message.token, message.confirmed)
+    events.complete()
     await storage.set({ problem: null })
     await badge('')
     await watcher.start()
@@ -216,21 +271,21 @@ export default defineBackground(() => {
     )
     return true
   })
-  for (const event of [
-    api.onCreated,
-    api.onChanged,
-    api.onMoved,
-    api.onRemoved,
-    api.onChildrenReordered,
-    api.onImportEnded,
-  ]) {
-    event?.addListener(schedule)
-  }
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local') events.sourceChanged(changes)
+  })
+  api.onCreated.addListener(tracked.created)
+  api.onChanged.addListener(tracked.changed)
+  api.onMoved.addListener(tracked.moved)
+  api.onRemoved.addListener((id) => events.removed(id))
+  api.onChildrenReordered?.addListener(() => events.change())
+  api.onImportBegan?.addListener(() => events.importBegan())
+  api.onImportEnded?.addListener(() => events.importEnded())
   browser.alarms.onAlarm.addListener((e) => {
     if (e.name === alarm) schedule()
   })
-  browser.runtime.onStartup.addListener(schedule)
-  browser.runtime.onInstalled.addListener(schedule)
+  browser.runtime.onStartup.addListener(() => schedule())
+  browser.runtime.onInstalled.addListener(() => schedule())
   void browser.alarms.get(alarm).then((current) => {
     if (!current) return browser.alarms.create(alarm, { periodInMinutes: 3 })
   })
