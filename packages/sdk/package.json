@@ -1,0 +1,13 @@
+{
+  "name": "@yopo/sdk",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "@yopo/protocol": "workspace:*" },
+  "devDependencies": { "typescript": "~5.9.3" }
+}

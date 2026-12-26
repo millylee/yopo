@@ -1,0 +1,41 @@
+import {
+  isObject, isRemoteState, type ApplyRequest, type BackupRequest, type NativeRequest,
+  type NodeRecord, type RemoteState,
+} from '@yopo/protocol'
+
+/** Transport is supplied by the extension. No browser globals in the shared client. */
+export function createNativeClient(send: (request: NativeRequest) => Promise<unknown>) {
+  function request(message: { action: 'open' }): Promise<{ ok: true; url: string }>
+  function request(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
+  function request(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
+  function request(message: BackupRequest): Promise<{ ok: true }>
+  async function request(message: NativeRequest): Promise<unknown> {
+    const data = await send(message)
+    if (!isObject(data) || data.ok !== true) {
+      throw new Error(isObject(data) && typeof data.error === 'string'
+        ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
+    }
+    if (message.action === 'open' && typeof data.url !== 'string') throw new Error('未返回本机导航地址。')
+    if (message.action === 'state' && !isRemoteState(data)) throw new Error('书签数据格式无效，已暂停。')
+    if (message.action === 'apply' && data.status !== 'queued' && data.status !== 'committed')
+      throw new Error('服务未确认操作。')
+    return data
+  }
+
+  async function state(wake = true): Promise<RemoteState> {
+    let offset = 0, revision: number | undefined
+    const nodes: NodeRecord[] = []
+    for (;;) {
+      const page = await request({ action: 'state', wake, offset })
+      revision ??= page.revision
+      if (revision !== page.revision) throw new Error('读取时其他设备提交了修改，请重试。')
+      nodes.push(...page.nodes)
+      if (page.nextOffset == null) return { ...page, nodes }
+      if (page.nextOffset <= offset || page.nextOffset !== nodes.length) throw new Error('返回分页无效。')
+      offset = page.nextOffset
+    }
+  }
+  return { request, state }
+}
+
+export type NativeClient = ReturnType<typeof createNativeClient>

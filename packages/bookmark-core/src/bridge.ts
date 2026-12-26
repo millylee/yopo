@@ -1,49 +1,24 @@
-import { isObject, isRemoteState } from '@yopo/protocol'
+import { createNativeClient, type NativeClient } from '@yopo/sdk'
 import { boardFrom, canManage, equal, requireSafe, resume, rootOptions, roots, snapshotNode, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import type {
   ApplyRequest, BackupRequest, Binding, BindOptions, BoundSpace, BridgeOptions, CaptureOptions,
-  InitialBinding, Job, NativeNode, NativeRequest, NodeRecord, Plan, Preview, Progress, RemoteState,
+  InitialBinding, Job, NativeNode, Plan, Preview, Progress,
   Scope, SyncOptions,
 } from './types.ts'
 
 export class Bridge {
   private readonly storage: BridgeOptions['storage']
   private readonly api: BridgeOptions['api']
-  private readonly send: BridgeOptions['send']
+  readonly native: NativeClient['request']
+  readonly state: NativeClient['state']
 
   constructor(options: BridgeOptions) {
     this.storage = options.storage
     this.api = options.api
-    this.send = options.send
-  }
-
-  native(message: { action: 'open' }): Promise<{ ok: true; url: string }>
-  native(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
-  native(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
-  native(message: BackupRequest): Promise<{ ok: true }>
-  async native(message: NativeRequest): Promise<unknown> {
-    const data = await this.send(message)
-    requireSafe(isObject(data) && data.ok === true,
-      isObject(data) && typeof data.error === 'string' ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
-    if (message.action === 'open') requireSafe(typeof data.url === 'string', '未返回本机导航地址。')
-    if (message.action === 'state') requireSafe(isRemoteState(data), '书签数据格式无效，已暂停。')
-    if (message.action === 'apply') requireSafe(data.status === 'queued' || data.status === 'committed', '服务未确认操作。')
-    return data
-  }
-
-  async state(wake = true): Promise<RemoteState> {
-    let offset = 0, revision: number | undefined
-    const all: NodeRecord[] = []
-    do {
-      const page = await this.native({ action: 'state', wake, offset })
-      revision ??= page.revision
-      requireSafe(revision === page.revision, '读取时其他设备提交了修改，请重试。')
-      all.push(...page.nodes)
-      if (page.nextOffset == null) return { ...page, nodes: all }
-      requireSafe(page.nextOffset > offset && page.nextOffset === all.length, '返回分页无效。')
-      offset = page.nextOffset
-    } while (true)
+    const client = createNativeClient(options.send)
+    this.native = client.request
+    this.state = client.state
   }
 
   private async backup(reason: BackupRequest['reason'], binding: InitialBinding, before: NativeNode[]): Promise<void> {

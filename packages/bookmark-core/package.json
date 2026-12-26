@@ -12,6 +12,7 @@
     "typescript": "~5.9.3"
   },
   "dependencies": {
-    "@yopo/protocol": "workspace:*"
+    "@yopo/protocol": "workspace:*",
+    "@yopo/sdk": "workspace:*"
   }
 }
