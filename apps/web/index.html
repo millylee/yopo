@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Yopo · 书签导航</title>
+  <link rel="icon" href="/brand/yopo-pip.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <button type="button" aria-label="收起侧栏" id="shade" data-act="close-nav"></button>
+  <aside id="sidebar" aria-label="导航">
+    <div class="brand">
+      <a href="#all" data-act="all">
+        <img class="day" src="/brand/yopo-round-light.svg" alt="Yopo 首页">
+        <img class="night" src="/brand/yopo-round-dark.svg" alt="Yopo 首页">
+      </a>
+      <button type="button" class="icon mobile" data-act="close-nav" aria-label="收起侧栏" data-icon="close"></button>
+    </div>
+    <nav id="spaces" aria-label="书签空间"></nav>
+    <footer id="tools"></footer>
+  </aside>
+  <main>
+    <header>
+      <button type="button" class="icon mobile" data-act="nav" aria-label="打开侧栏" data-icon="menu"></button>
+      <label class="search">
+        <span data-icon="search"></span>
+        <input id="query" type="search" placeholder="搜索书签、文件夹或网址" autocomplete="off" spellcheck="false" aria-label="搜索书签、文件夹或网址">
+        <kbd>/</kbd>
+      </label>
+      <button type="button" class="icon" id="theme" data-act="theme"></button>
+      <button type="button" class="primary" id="add" data-act="add" disabled aria-label="添加书签"><span data-icon="plus"></span><span class="desktop">添加书签</span></button>
+    </header>
+    <div class="page">
+      <div id="banner" role="status" hidden></div>
+      <div id="view" aria-live="polite"><div class="empty">正在连接本地服务…</div></div>
+    </div>
+  </main>
+  <div id="menu" hidden></div>
+  <dialog id="modal" aria-labelledby="dialog-title">
+    <form id="editor" autocomplete="off">
+      <div class="row">
+        <h2 id="dialog-title"></h2>
+        <button type="button" class="icon" data-act="cancel" data-icon="close" aria-label="关闭"></button>
+      </div>
+      <div id="fields"></div>
+      <div id="error" role="alert" hidden></div>
+      <div class="actions">
+        <button type="button" data-act="cancel">取消</button>
+        <button type="submit" id="save" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请启用 JavaScript 以使用 Yopo 本地导航。</noscript>
+</body>
+</html>
