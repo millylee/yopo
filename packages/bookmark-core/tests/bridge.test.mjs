@@ -1387,3 +1387,190 @@ test('account archive protection survives temporary disappearance and still perm
   assert(!h.db.nodes.some(n=>n.url===item.url))
   assert.equal(h.db.applied.length,1)
 })
+
+function measureNativeReads(h) {
+  const counts={reads:0,lookups:0}
+  const tree=h.api.getTree
+  h.api.getTree=async()=>{ counts.reads++; return tree() }
+  h.api.get=async ids=>{
+    counts.lookups++
+    return ids.map(id=>{
+      const n=h.lookup(id)
+      const {children,...row}=n
+      return {...row,index:h.lookup(n.parentId).children.indexOf(n)}
+    }).reverse()
+  }
+  return counts
+}
+
+async function largeSwitch() {
+  const h = upgrade(harness())
+  h.db.nodes = [node('shared','Always','public')]
+  const select = ['3','5']
+  for(let i=0;i<70;i++){
+    const id='top'+i
+    h.bar.children.push({...link(id,'Bookmark '+i),parentId:h.bar.id})
+    select.push(id)
+  }
+  const {token}=await h.bridge.preview()
+  await h.bridge.bind({token,active:'work',selected:select})
+  const counts=measureNativeReads(h)
+  h.calls.length=0
+  const before=clone(h.tree)
+  return {...h,counts,before,select}
+}
+
+test('large switches check each item while bounding full reads, preserving pins and public roots',async()=>{
+  const h=await largeSwitch()
+  const revision=h.db.revision
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.bar.children.map(n=>n.title),['固定','Always'])
+  assert.equal(h.counts.lookups,h.select.length)
+  assert(h.counts.reads<16)
+  const storage=h.lookup(h.local.binding.spaces.find(s=>s.id==='work').folder)
+  assert.deepEqual(storage.children.map(n=>n.id),h.select)
+  await h.boot().switchTo('work')
+  assert.equal(h.counts.lookups,h.select.length*2)
+  assert(h.counts.reads<32)
+  assert.equal(h.db.revision,revision)
+  assert.deepEqual(h.bar.children.filter(n=>h.select.includes(n.id)),h.before[0].children[0].children.filter(n=>h.select.includes(n.id)))
+  assert.deepEqual(h.bar.children.slice(0,2).map(n=>n.title),['固定','Always'])
+})
+
+for(const stop of [1,17,32,33,72]){
+  test('batch recovery accepts an exact persisted prefix after move '+stop,async()=>{
+    const h=await largeSwitch()
+    const move=h.api.move
+    h.api.move=async(...args)=>{
+      await move(...args)
+      if(h.calls.length===stop) throw Error('interrupted')
+    }
+    await assert.rejects(h.bridge.switchTo('home'),/interrupted/)
+    assert.equal(h.local.binding.active,'work')
+    assert.equal(h.local.progress.done,Math.floor((stop-1)/32)*32)
+    h.api.move=move
+    await h.boot().sync()
+    assert.equal(h.local.binding.active,'home')
+    assert.equal(h.local.job,null)
+    assert.deepEqual(h.calls,Array(h.select.length).fill('move'))
+    assert.deepEqual(h.bar.children.map(n=>n.title),['固定','Always'])
+  })
+}
+
+test('a second interruption starts at the recovered checkpoint, even across a batch boundary', async()=>{
+  const h=await largeSwitch()
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    if([25,54].includes(h.calls.length))throw Error('interrupted')
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/interrupted/)
+  await assert.rejects(h.boot().sync(),/interrupted/)
+  assert.equal(h.local.progress.done,25)
+  h.api.move=move
+  await h.boot().sync()
+  assert.equal(h.calls.length,h.select.length)
+  assert.equal(h.local.binding.active,'home')
+})
+
+test('a pending toolbar move never reclaims a bookmark the user just dragged elsewhere',async()=>{
+  const h=await largeSwitch()
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    if(h.calls.length===1) await move('top68',{parentId:h.other.id})
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/发生变化/)
+  assert.equal(h.lookup('top68').parentId,h.other.id)
+  assert.equal(h.local.progress.done,0)
+  assert.equal(h.calls.length,2)
+  await assert.rejects(h.boot().sync(),/发生变化/)
+  assert.equal(h.calls.length,2)
+  assert.equal(h.local.binding.active,'work')
+})
+
+test('batch checks reject unrelated edits before the next checkpoint or any remote commit',async()=>{
+  const h=await largeSwitch()
+  const rev=h.db.revision
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    if(h.calls.length===1)h.lookup('4').title='concurrent edit'
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/发生变化/)
+  assert.equal(h.calls.length,32)
+  assert.equal(h.local.progress.done,0)
+  await assert.rejects(h.boot().sync(),/发生变化/)
+  assert.equal(h.lookup('4').title,'concurrent edit')
+  assert.equal(h.db.revision,rev)
+})
+
+test('native store identity is checked before each move, including changes inside a batch',async()=>{
+  const h=await largeSwitch()
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    h.lookup(args[1].parentId).syncing=true
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/发生变化/)
+  assert.equal(h.calls.length,1)
+  assert.equal(h.local.binding.active,'work')
+})
+
+test('moving the Yopo store during a batch prevents the next native write',async()=>{
+  const h=await largeSwitch()
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    if(h.calls.length===1)await move(h.local.binding.store,{parentId:'6'})
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/发生变化/)
+  assert.equal(h.calls.length,2)
+  assert.equal(h.lookup(h.local.binding.store).parentId,'6')
+  assert.equal(h.local.binding.active,'work')
+})
+
+test('dual switching checkpoints before changing direction and before touching the account store',async()=>{
+  const h=await dual()
+  for (const bar of [h.bar,h.account.bar]) {
+    for(let i=0;i<20;i++) await h.api.create({parentId:bar.id,title:bar.id+'-'+i,url:'https://example.test/'+i})
+  }
+  await h.bridge.sync()
+  const counts=measureNativeReads(h)
+  const original=clone(h.tree)
+  const revision=h.db.revision
+  const move=h.api.move
+  const checkpoints=[]
+  h.api.move=async(id,dest)=>{
+    const last=checkpoints.at(-1)
+    if(!last||last.parent!==dest.parentId)checkpoints.push({parent:dest.parentId,done:h.local.progress.done})
+    return move(id,dest)
+  }
+  const {binding}=h.local
+  await h.bridge.switchTo('home')
+  assert.deepEqual(checkpoints,[
+    {parent:binding.spaces[0].folder,done:0},
+    {parent:h.bar.id,done:22},
+    {parent:binding.peer.spaces[0].folder,done:24},
+  ])
+  assert.equal(counts.lookups,46)
+  await h.boot().switchTo('work')
+  assert.deepEqual(h.tree,original)
+  assert.equal(h.db.revision,revision)
+})
+
+test('a recovery never assumes an unrecorded full batch plus another move',async()=>{
+  const h=await largeSwitch()
+  const move=h.api.move
+  h.api.move=async(...args)=>{
+    await move(...args)
+    if(h.calls.length===32)throw Error('lost ACK')
+  }
+  await assert.rejects(h.bridge.switchTo('home'),/lost ACK/)
+  assert.equal(h.local.progress.done,0)
+  const extra=h.local.job.steps[32]
+  await move(extra.id,{parentId:extra.parent,index:extra.index})
+  await assert.rejects(h.boot().sync(),/发生变化/)
+  assert.equal(h.calls.length,33)
+  assert.equal(h.local.binding.active,'work')
+})

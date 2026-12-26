@@ -48,6 +48,8 @@ export interface NativeFields {
 // by moving their corresponding native subtrees into an archive.
 export interface BookmarksApi {
   getTree(): Promise<NativeNode[]>
+  /** A point lookup does not enumerate the children of a folder. */
+  get?(ids: [string, ...string[]]): Promise<(NativeNode & { index?: number })[]>
   move(id: string, destination: { parentId: string; index?: number }): Promise<unknown>
   update(id: string, fields: NativeFields): Promise<unknown>
   create(fields: NativeFields & { parentId: string }): Promise<{ id: string }>
@@ -80,6 +82,8 @@ export interface Job extends Plan {
   before: NativeNode[]
   at: number
   type: 'switch' | 'projection'
+  /** The maximum unacknowledged prefix must survive worker upgrades. */
+  batchSize?: number
 }
 
 export interface Progress {

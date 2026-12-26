@@ -255,8 +255,98 @@ export interface ResumeContext {
   commit(binding: Binding, board: NativeNode[]): Promise<void>
 }
 
-// Intent is durable before the browser call. Accept an exact prefix or one
-// planned move ahead. Never replay against a partial match.
+type Move = Extract<Step, { kind: 'move' }>
+const changed = '书签在执行期间发生变化。已暂停并保留切换前快照，请核对后重试。'
+
+function moveDestination(step: Move) {
+  return step.index === 0 ? { parentId: step.parent, index: 0 } : { parentId: step.parent }
+}
+
+// A full tree read between every pair of moves serializes the entire library
+// hundreds of times. For a large switch, verify the exact node, its current
+// parent, destination and store before each move, plus the board at every
+// checkpoint. Never move a node another action just dragged out of this group.
+async function moveBatch(
+  job: Job & Progress,
+  expected: NativeNode[],
+  { read, api, persist, commit }: ResumeContext,
+) {
+  const { steps, binding, batchSize } = job
+  requireSafe(
+    job.type === 'switch' &&
+      steps.every((step) => step.kind === 'move') &&
+      api.get &&
+      batchSize &&
+      Number.isSafeInteger(batchSize) &&
+      batchSize > 0 &&
+      batchSize <= 64,
+    '无法核对切换任务的进度，请检查扩展版本和备份。',
+  )
+  const sides = binding.peer && !binding.accountOffline ? [binding, binding.peer] : [binding]
+  const batchEnd = (start: number) => {
+    let end = start
+    // A change of direction or native store always forces a new checkpoint.
+    while (end < steps.length && end < start + batchSize && steps[end]!.parent === steps[start]!.parent) end++
+    return end
+  }
+  let done = job.done
+  for (const step of steps.slice(0, done)) simulate(expected, step)
+  const actual = await read()
+  const limit = batchEnd(done)
+  // After a crash, accept only a full board matching one exact prefix of
+  // the in-flight batch. Persist that prefix before starting any more work.
+  while (!equal(actual, expected)) {
+    requireSafe(done < limit, changed)
+    simulate(expected, steps[done++]!)
+  }
+  if (done !== job.done) await persist({ done, created: {} })
+
+  while (done < steps.length) {
+    const end = batchEnd(done)
+    const destination = steps[done]!.parent
+    const side = sides.find((s) => s.bar === destination || s.spaces.some((p) => p.folder === destination))
+    requireSafe(side, changed)
+    const entering = destination === side.bar
+    const targetFolder = side.spaces.find((s) => s.id === side.active)?.folder
+    requireSafe(targetFolder && destination !== targetFolder, changed)
+    const from = entering ? targetFolder : side.bar
+    const scope = side.scope ?? 'local'
+    const siblings = childrenOf(expected, from)
+    for (; done < end; done++) {
+      const step = steps[done]!
+      const position = siblings.findIndex((n) => n.id === step.id)
+      const node = siblings[position]
+      requireSafe(node && (entering ? step.index === undefined : step.index === 0), changed)
+      const nodes = await api.get([step.id, from, destination, side.store])
+      const item = nodes.find((n) => n.id === step.id)
+      const bar = nodes.find((n) => n.id === side.bar)
+      const folder = nodes.find((n) => n.id === (entering ? from : destination))
+      const store = nodes.find((n) => n.id === side.store)
+      requireSafe(
+        item &&
+          bar &&
+          folder &&
+          store &&
+          store.parentId === side.other &&
+          folder.parentId === side.store &&
+          item.parentId === from &&
+          item.index === position &&
+          item.title === node.title &&
+          item.url === node.url &&
+          [item, bar, folder, store].every((n) => writable(n, scope)),
+        changed,
+      )
+      await api.move(step.id, moveDestination(step))
+      simulate(expected, step)
+    }
+    requireSafe(equal(await read(), expected), changed)
+    if (done < steps.length) await persist({ done, created: {} })
+  }
+  await commit(binding, expected)
+}
+
+// Intent is durable before the browser call. Legacy and projection journals
+// can be at most one step ahead. A switch with a batch size records its bound.
 export async function resume(
   job: Job & Progress,
   { read, api, persist, commit }: ResumeContext,
@@ -301,19 +391,18 @@ export async function resume(
       }
     }
   }
+  if (job.batchSize !== undefined) return moveBatch(job, expected, { read, api, persist, commit })
   const actualId = (id: string): string => (Object.hasOwn(job.created, id) ? (job.created[id] ?? id) : id)
   const materialize = (step: Step): Step =>
     step.kind === 'edit'
       ? { ...step, id: actualId(step.id) }
       : { ...step, id: actualId(step.id), parent: actualId(step.parent) }
   for (const step of job.steps.slice(0, job.done)) simulate(expected, materialize(step))
-  const changed = '书签在执行期间发生变化。已暂停并保留切换前快照，请核对后重试。'
   for (const raw of job.steps.slice(job.done)) {
     const step = materialize(raw)
     const actual = await read()
     if (equal(actual, expected)) {
-      if (step.kind === 'move')
-        await api.move(step.id, step.index === 0 ? { parentId: step.parent, index: 0 } : { parentId: step.parent })
+      if (step.kind === 'move') await api.move(step.id, moveDestination(step))
       else if (step.kind === 'edit') await api.update(step.id, step.fields)
       else if (step.kind === 'create') {
         const result = await api.create({ parentId: step.parent, ...step.fields })

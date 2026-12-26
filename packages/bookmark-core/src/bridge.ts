@@ -313,6 +313,9 @@ export class Bridge {
       return
     }
     const job: Job = { before, ...plan, type, at: Date.now() }
+    // Only plain toolbar switches have independent top-level moves.
+    // Keep strict one-step checkpoints for short jobs and projections.
+    if (type === 'switch' && this.api.get && plan.steps.length >= 16) job.batchSize = 32
     const progress: Progress = { done: 0, created: {} }
     const backup = { before, binding: old, at: job.at }
     await this.storage.set({ job, progress, transferJob: null, [type + 'Backup']: backup })
