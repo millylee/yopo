@@ -421,12 +421,21 @@ test('an interrupted two-sided attach only creates the missing space directory o
   assert.equal(h.local.binding.peer.active,'new')
 })
 
-test('after fixed-only account recovery the same returning account store is reused with consent',async()=>{
+for(const rotate of [false,true])test('after fixed-only recovery, reuse returning account directories, changed IDs: '+rotate,async()=>{
   const h=await loseAccount({restored:true})
   await h.bridge.checkSource()
   const preview=await h.bridge.localMigration.preview()
   await h.bridge.localMigration.confirm(preview.token,true)
   h.local.paused=false
+  if(rotate) {
+    const rewrite=(n,p='0')=>{
+      n.id='changed'+n.id
+      n.parentId=p
+      n.children?.forEach(child=>rewrite(child,n.id))
+    }
+    rewrite(h.account.bar)
+    rewrite(h.account.other)
+  }
   h.tree[0].children.push(h.account.bar,h.account.other)
   const before=clone(h.tree)
   const additional=await h.bridge.previewAdditional()
@@ -434,7 +443,22 @@ test('after fixed-only account recovery the same returning account store is reus
   await h.bridge.bind({token:additional.token,active:'work',allowAccount:true,selected:[]})
   assert.deepEqual(h.tree,before)
   assert.deepEqual(h.db.wire,[])
-  assert.equal(h.local.binding.peer.store,h.local.migrationBackup.old.store)
+  const original=h.local.migrationBackup.old.store
+  assert.equal(h.local.binding.peer.store,rotate?'changed'+original:original)
+})
+
+test('reassigned account IDs within unchanged roots require a verified relink, not delete and recreate',async()=>{
+  const h=await dual()
+  h.lookup('25').id='new25'
+  await assert.rejects(h.bridge.sync(),/新 ID/)
+  assert.equal(h.local.paused,true)
+  assert.equal(h.db.wire.length,1)
+  const issue=await h.bridge.checkSource()
+  assert.ok(issue.reconnectToken)
+  await h.bridge.reconnectAccount(issue.reconnectToken,true)
+  await h.bridge.sync()
+  assert.equal(h.db.wire.length,1)
+  assert.equal(h.local.binding.peer.links.at(-1).native,'new25')
 })
 
 // The original account and the replacement local roots do not share IDs.

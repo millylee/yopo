@@ -186,6 +186,15 @@ export function inspectUnified(tree: NativeNode[], b: Binding, state: StorageSta
         if (side.fixed.some((id) => !present.has(id))) {
           return issue('部分固定书签不可见、被移走或重新编号，已停止自动导入。')
         }
+        const known = new Set([...side.fixed, ...side.links.map((l) => l.native)])
+        const nativeIds = new Set<string>()
+        function scan(n: NativeNode) {
+          nativeIds.add(n.id)
+          n.children?.forEach(scan)
+        }
+        for (const node of managedRoots(board, side)) if (!side.fixed.includes(node.id)) scan(node)
+        if (side.links.some((l) => !nativeIds.has(l.native)) && [...nativeIds].some((id) => !known.has(id)))
+          return issue('同时检测到旧条目缺失和新 ID，可能是浏览器重新同步。已暂停新增和删除。')
         const prior = side === b ? previous.local : previous.account
         const pins = new Set(side.fixed)
         const protectedIds = new Set<string>()

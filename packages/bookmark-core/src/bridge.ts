@@ -80,6 +80,7 @@ export class Bridge {
       'progress',
       'outbox',
       'joinJob',
+      'attachJob',
       'migrationJob',
       'missing',
       'sourceSnapshot',

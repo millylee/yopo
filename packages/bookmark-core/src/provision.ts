@@ -181,19 +181,33 @@ export async function startJoin(
   // and an exact ordered match. A same-named folder is never sufficient.
   const past = state.migrationBackup
   let existing: Binding | undefined
+  const returned = pairs[0]?.other.children.filter(
+    (n) =>
+      n.id === past?.old.store ||
+      ((n.title === 'Yopo' || n.title.startsWith('Yopo · ')) && n.children?.[0]?.title === '本机存档'),
+  )
   if (
     past &&
     p.joining?.scope === 'local' &&
     past.old.clientId === p.joining.clientId &&
     !past.old.links.length &&
     initial[0].scope === 'account' &&
-    pairs[0]?.other.children.some((n) => n.id === past.old.store)
+    pairs[0] &&
+    returned?.length
   ) {
     const old = past.old
-    const board = boardFrom(tree, old)
-    const bar = pairs[0].bar
+    const { bar, other } = pairs[0]
+    const store = returned[0]
+    const dirs = store?.children
     requireSafe(
-      !opts.selected.length &&
+      returned.length === 1 &&
+        store &&
+        dirs &&
+        dirs.length === old.spaces.length + 1 &&
+        dirs.every(
+          (n, i) => n.children?.length === 0 && n.title === (i === 0 ? '本机存档' : old.spaces[i - 1]?.name),
+        ) &&
+        !opts.selected.length &&
         old.fixed.length === bar.children.length &&
         equal(
           old.spaces.map((s) => s.id),
@@ -202,11 +216,20 @@ export async function startJoin(
         equal(
           past.fixed.map((n) => signature(n)),
           bar.children.map((n) => signature(n)),
-        ) &&
-        board.slice(1).every((n) => n.children?.length === 0),
+        ),
       '原账户存放目录存在未核对的内容。已停止重复接管。',
     )
-    existing = { ...old, active: opts.active, fixed: bar.children.map((n) => n.id) }
+    existing = {
+      ...old,
+      active: opts.active,
+      fixed: bar.children.map((n) => n.id),
+      bar: bar.id,
+      other: other.id,
+      store: store.id,
+      archive: dirs[0]!.id,
+      spaces: old.spaces.map((s, i) => ({ ...s, folder: dirs[i + 1]!.id })),
+    }
+    boardFrom(tree, existing)
   }
   const names = pairs.map(({ other }) => {
     const same = other.children.filter((n) => n.title === 'Yopo' || n.title.startsWith('Yopo · '))
@@ -254,13 +277,11 @@ function verifyJoin(tree: NativeNode[], job: JoinJob) {
     const other = expected[side]!
     if (column === 0) other.children!.push({ id, title: job.names[side]!, children: [] })
     else
-      other
-        .children!.at(-1)!
-        .children!.push({
-          id,
-          title: column === 1 ? '本机存档' : job.initial[side]!.spaces[column - 2]!.name,
-          children: [],
-        })
+      other.children!.at(-1)!.children!.push({
+        id,
+        title: column === 1 ? '本机存档' : job.initial[side]!.spaces[column - 2]!.name,
+        children: [],
+      })
   }
   for (const [i, source] of job.initial.entries()) {
     const { bar, other } = roots(tree, source.scope)
