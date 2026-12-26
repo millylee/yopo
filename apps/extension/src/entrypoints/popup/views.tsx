@@ -234,6 +234,10 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
   const [limit, setLimit] = useState(50);
   const { kind, items, folders, bookmarks, token, reason } = review;
   const misplaced = kind === 'misplaced';
+  const [destination, setDestination] = useState(review.active);
+  const target = review.destinations?.find(s => s.id === destination);
+  const targetPath = target && destination !== review.active
+    ? target.name + (destination === 'public' ? ' / 书签栏' : ' / 根目录') : undefined;
   const canKeep = misplaced && review.canKeep === true;
   const disabled = locked || !token || !items.length;
   const ready = confirmed && !disabled;
@@ -242,18 +246,26 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
     if (!ready || !(choice === 'apply' ? review.canApply : canKeep)) return;
     // A failed reply may follow a successful write. Always ask again on retry.
     setConfirmed(false);
-    send({ cmd: 'resolveNative', choice, token, confirmed: true });
+    send({ cmd: 'resolveNative', choice, token, confirmed: true,
+      ...(misplaced && choice === 'apply' ? {destination} : {}) });
   }
 
   return (
     <section id="native-review" data-kind={kind} aria-labelledby="native-review-heading">
       <h2 id="native-review-heading">{misplaced ? '有书签存入了管理目录' : '确认跨空间移动'}</h2>
       <p id="native-review-count">共 {bookmarks} 个书签、{folders} 个文件夹</p>
+      {misplaced && review.destinations && <select id="native-review-target" aria-label="误存书签的目标空间"
+        disabled={disabled || !review.canApply} value={destination}
+        onChange={e => { setConfirmed(false); setDestination(e.target.value); }}>
+        {review.destinations.map(s => <option key={s.id} value={s.id}>
+          {s.name}{s.id === review.active ? '（当前空间）' : ''}
+        </option>)}
+      </select>}
       <ul id="native-review-list" tabIndex={0} aria-label="待核对条目与移动路径">
         {items.slice(0, limit).map((item, i) => (
           <li key={i}>
             <strong><bdi>{reviewText(item.title) || '未命名'}</bdi></strong>
-            <span><bdi>{reviewText(item.from)}</bdi> → <bdi>{reviewText(item.to)}</bdi></span>
+            <span><bdi>{reviewText(item.from)}</bdi> → <bdi>{reviewText(targetPath ?? item.to)}</bdi></span>
           </li>
         ))}
         {limit < items.length && (
@@ -263,7 +275,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
         )}
       </ul>
       {misplaced ? (
-        <p>移到书签栏会加入当前空间。{canKeep &&
+        <p>确认后整批加入所选空间。{canKeep &&
           '选择「留在本机存档」会移到同一书签来源的「本机存档」，已在存档中的条目保留原位。Yopo 不同步存档。'}</p>
       ) : (
         <p>确认后将按新位置更新空间。要取消，请在浏览器中移回原处，再点「立即同步」。</p>
@@ -282,7 +294,7 @@ function NativeReviewPanel({ review, locked, send }: Actions & {
         {misplaced && <Button id="native-review-keep" disabled={!ready || !canKeep}
           onClick={() => resolve('keep')}>留在本机存档</Button>}
         <Button id="native-review-apply" className="primary" disabled={!ready || !review.canApply}
-          onClick={() => resolve('apply')}>{misplaced ? '移到当前书签栏' : '确认移动并同步'}</Button>
+          onClick={() => resolve('apply')}>{misplaced ? '加入所选空间' : '确认移动并同步'}</Button>
       </div>
     </section>
   );
@@ -359,7 +371,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
           );
         })}
       </div>
-      {missing.length > 0 && !review && !paused && !blocked && (
+      {missing.length > 0 && review?.kind !== 'drag' && !paused && !blocked && (
         <div id="missing" className="notice">
           <p id="absent">{missing.length} 个条目缺失，请核对原生书签和备份。</p>
           <ul>{missing.map(n => <li key={n.id}>{displayBookmarkUrl(n.title) || '未命名'}</li>)}</ul>

@@ -415,6 +415,8 @@ export class Bridge {
       'outbox',
       'missing',
       'revision',
+      'transferVersion',
+      'publicConflict',
       'misplacedIndex',
       'privateIndex',
       'sourceSnapshot',
@@ -427,7 +429,7 @@ export class Bridge {
     return (await this.reviewContext())?.review
   }
 
-  async resolveNative(token: string, choice: 'apply' | 'keep', confirmed: boolean) {
+  async resolveNative(token: string, choice: 'apply' | 'keep', confirmed: boolean, destination?: string) {
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
     const ctx = await this.reviewContext()
@@ -439,7 +441,7 @@ export class Bridge {
     const { binding, before, board } = ctx
     const keep = choice === 'keep' ? keepPlan(ctx) : undefined
     if (!keep) requireSafe(ctx.review.canApply, ctx.review.reason ?? stale)
-    const job = keep ? undefined : transferPlan(ctx, await this.state())
+    const job = keep ? undefined : transferPlan(ctx, await this.state(), destination)
     const verify = async () => {
       const raw = await this.api.getTree()
       requireSafe(equal((ctx.drag ? boardFrom : repairBoard)(raw, binding), before), stale)
@@ -535,7 +537,7 @@ export class Bridge {
     // A drag may have happened after an offline edit. Drain already
     // authorized operations first, without capturing the move as an edit.
     if (planNativeDrag(board, binding)) {
-      if (outbox.length) {
+      if (wake || outbox.length) {
         await this.flushOutbox(outbox, wake)
         const remote = await this.state(wake)
         const byId = new Map(remote.nodes.map((n) => [n.id, n]))

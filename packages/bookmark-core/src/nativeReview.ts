@@ -1,4 +1,4 @@
-import { hasPublicSpace, type NativeReview } from '@yopo/protocol'
+import { hasPublicSpace, PUBLIC_SPACE, type NativeReview } from '@yopo/protocol'
 import { orderedForest, treeKey } from '@yopo/sdk'
 import { planNativeDrag, type NativeDrag } from './drag.ts'
 import { collect, projection } from './reconcile.ts'
@@ -201,6 +201,12 @@ export async function reviewContext(
     canApply: true,
     canKeep: !drag,
   }
+  if (!drag) {
+    review.active = b.active
+    review.destinations = b.spaces.map(({ id, name }) => ({ id, name }))
+    if (hasPublicSpace(state) && !b.spaces.some((s) => s.id === PUBLIC_SPACE))
+      review.destinations.push({ id: PUBLIC_SPACE, name: '公共空间' })
+  }
   for (const { side, node, from } of pending) {
     visit(node, (n) => {
       requireSafe(
@@ -238,8 +244,10 @@ export function keepPlan(ctx: ReviewContext): Plan {
   return { steps, binding: ctx.binding }
 }
 
-export function transferPlan(ctx: ReviewContext, remote: RemoteState): TransferJob {
+export function transferPlan(ctx: ReviewContext, remote: RemoteState, destination?: string): TransferJob {
   const { binding, before, drag } = ctx
+  const target = destination ?? binding.active
+  requireSafe(drag ? destination === undefined : ctx.review.destinations?.some((s) => s.id === target), stale)
   requireSafe(ctx.review.canApply && hasPublicSpace(remote) && remote.revision === ctx.revision, stale)
   const original = orderedForest(remote.nodes)
   const links = [...binding.links, ...(binding.peer?.links ?? [])]
@@ -250,15 +258,18 @@ export function transferPlan(ctx: ReviewContext, remote: RemoteState): TransferJ
   const expected = structuredClone(before)
   const steps: Step[] = []
   const occupied = new Set(
-    (original.spaces.get(binding.active) ?? []).map((n) =>
-      treeKey(n, original.children).replaceAll('&#x27;', "'"),
-    ),
+    (original.spaces.get(target) ?? []).map((n) => treeKey(n, original.children).replaceAll('&#x27;', "'")),
   )
   for (const { node, side } of ctx.candidates) {
     const key = signature(node)
-    requireSafe(!occupied.has(key), '当前空间已存在相同的条目或完整文件夹，请核对后再导入。')
+    requireSafe(!occupied.has(key), '目标空间已存在相同的条目或完整文件夹，请核对后再导入。')
     occupied.add(key)
-    const step: Step = { kind: 'move', id: node.id, parent: side.bar }
+    const parent =
+      target === binding.active || target === PUBLIC_SPACE
+        ? side.bar
+        : side.spaces.find((s) => s.id === target)?.folder
+    requireSafe(parent, stale)
+    const step: Step = { kind: 'move', id: node.id, parent }
     simulate(expected, step)
     steps.push(step)
   }
@@ -274,15 +285,38 @@ export function transferPlan(ctx: ReviewContext, remote: RemoteState): TransferJ
       added.size === allowed.size &&
         capture.changes.length === added.size &&
         capture.changes.every(
-          (c) => !c.before && c.after.spaceId === binding.active && allowed.has(c.after.id),
+          (c) =>
+            !c.before &&
+            c.after.spaceId === (target === PUBLIC_SPACE ? binding.active : target) &&
+            allowed.has(c.after.id),
         ),
       '还存在其他修改或疑似副本，请先同步、核对后再确认。',
     )
+    // Public and active roots share the toolbar. Only the reviewed new
+    // records get public ownership; ordinary capture must never infer it.
+    if (target === PUBLIC_SPACE) {
+      let sort = original.spaces.get(target)?.at(-1)?.sort ?? 0
+      const promoted = new Map(
+        capture.changes.map((c) => {
+          const after = { ...c.after, spaceId: target }
+          if (after.parentId === null) {
+            requireSafe(Number.isFinite(sort + 1024) && sort + 1024 > sort, '目标空间排序超出范围。')
+            sort += 1024
+            after.sort = sort
+          }
+          c.after = after
+          return [after.id, after] as const
+        }),
+      )
+      for (const link of linked) link.node = promoted.get(link.node.id) ?? link.node
+    }
   }
   const next = new Map(remote.nodes.map((n) => [n.id, n]))
   for (const { after: node } of capture.changes) next.set(node.id, node)
   const projected = projection(after, capture.binding, { ...remote, nodes: [...next.values()] })
   requireSafe(projected.steps.length === 0, stale)
+  const check = collect(after, projected.binding)
+  requireSafe(!('missing' in check) && !check.changes.length, stale)
   return {
     binding,
     before,

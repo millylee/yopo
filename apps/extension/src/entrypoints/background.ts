@@ -187,7 +187,7 @@ export default defineBackground(() => {
           await bridge.sync({ approved: message.approved || [] })
           break
         case 'resolveNative':
-          await bridge.resolveNative(message.token, message.choice, message.confirmed)
+          await bridge.resolveNative(message.token, message.choice, message.confirmed, message.destination)
           break
         case 'resume':
           if (joinJob || attachJob) await bridge.retryJoin()

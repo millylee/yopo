@@ -1752,3 +1752,41 @@ test('offline queue drains before a later drag and never takes the drag with it'
   await h.bridge.resolveNative(review.token,'apply',true)
   assert.equal(h.db.nodes.find(n=>n.title==='edited').spaceId,'home')
 })
+
+for(const target of ['home','public']){
+  test('misplaced folder can be assigned directly to '+target+' without passing through active space',async()=>{
+    const h=await reviewFixture()
+    const folder=await h.api.create({parentId:h.work,title:'misplaced'})
+    const link=await h.add(folder.id,'nested')
+    await h.bridge.sync()
+    const review=await h.bridge.nativeReview()
+    assert(review.destinations.some(s=>s.id===target))
+    const before=h.db.applied.length
+    await assert.rejects(h.bridge.resolveNative(review.token,'apply',true,'other-id'),/变化/)
+    await h.boot().resolveNative(review.token,'apply',true,target)
+    assert.equal(h.lookup(folder.id).parentId,target==='public'?h.bar.id:h.home)
+    assert.equal(h.lookup(link.id).parentId,folder.id)
+    assert.equal(await h.boot().nativeReview(),undefined)
+    const row=h.db.nodes.find(n=>n.title==='misplaced')
+    assert.equal(row.spaceId,target)
+    assert.equal(h.db.nodes.find(n=>n.title==='nested').parentId,row.id)
+    await h.bridge.switchTo('home')
+    assert.equal(h.lookup(folder.id).parentId,h.bar.id)
+    await h.bridge.switchTo('work')
+    assert.equal(h.lookup(folder.id).parentId,target==='public'?h.bar.id:h.home)
+    assert.equal(h.db.applied.length,before+1)
+  })
+}
+
+test('review of a native drag cannot be retargeted, replayed or used after undo',async()=>{
+  const h=await reviewFixture()
+  const rev=h.db.revision
+  await h.api.move('5',{parentId:h.home})
+  const p=await h.bridge.nativeReview()
+  await assert.rejects(h.bridge.resolveNative(p.token,'apply',true,'public'))
+  await h.api.move('5',{parentId:h.bar.id})
+  await assert.rejects(h.bridge.resolveNative(p.token,'apply',true))
+  await h.bridge.sync()
+  assert.equal(h.db.revision,rev)
+  assert.equal(await h.bridge.nativeReview(),undefined)
+})

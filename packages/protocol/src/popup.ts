@@ -48,6 +48,8 @@ export interface NativeReview {
   canKeep?: boolean
   canApply: boolean
   reason?: string
+  destinations?: Space[]
+  active?: string
 }
 
 // Native Host requests and the worker's internal queue never pass through the popup.
@@ -78,7 +80,7 @@ export interface BindRequest extends BindOptions {
 }
 
 export type PopupRequest =
-  | { cmd: 'resolveNative'; token: string; choice: 'apply' | 'keep'; confirmed: true }
+  | { cmd: 'resolveNative'; token: string; choice: 'apply' | 'keep'; confirmed: true; destination?: string }
   | { cmd: 'checkHost' }
   | { cmd: 'status' }
   | { cmd: 'open' }
