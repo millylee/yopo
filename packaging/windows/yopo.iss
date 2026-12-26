@@ -18,7 +18,7 @@
 AppId={#SetupId}
 AppName=Yopo
 AppVersion={#ProductVersion}
-AppVerName=Yopo {#ProductVersion} 内测版
+AppVerName=Yopo {#ProductVersion} {cm:Preview}
 VersionInfoVersion={#ProductVersion}
 OutputBaseFilename=Yopo-Setup-{#ProductVersion}-windows-x64
 ArchitecturesAllowed=x64compatible
@@ -38,34 +38,163 @@ WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 
+LanguageDetectionMethod=none
+ShowLanguageDialog=yes
+
+[Languages]
+Name: "cn"; MessagesFile: "compiler:Default.isl"
+Name: "tw"; MessagesFile: "compiler:Default.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[LangOptions]
+cn.LanguageName=简体中文
+cn.LanguageID=$0804
+cn.LanguageCodePage=936
+tw.LanguageName=繁體中文
+tw.LanguageID=$0404
+tw.LanguageCodePage=950
+en.LanguageName=English
+en.LanguageID=$0409
+
 [Messages]
-SetupWindowTitle=安装 %1
-WizardSelectTasks=接入浏览器
-SelectTasksDesc=选择要连接到 Yopo 的浏览器
-SelectTasksLabel2=仅为勾选的浏览器新增连接，原有注册会保留。安装结束后请按引导添加扩展。只使用导航页时可跳过。
-WizardReady=准备安装
-ReadyLabel1=即将为当前用户安装 [name]。
-ReadyLabel2a=点击「安装」继续，或返回调整浏览器选项。
-ReadyMemoDir=安装位置
-ReadyMemoTasks=附加选项
-WizardPreparing=正在准备安装
-WizardInstalling=正在安装
-InstallingLabel=正在安装 [name]，请稍候。
-FinishedHeadingLabel=Yopo 已安装
-FinishedLabel=请按引导在浏览器中加载扩展。也可以稍后从开始菜单打开「Yopo 接入指南」。
-ClickFinish=点击「完成」退出安装程序。
-ButtonBack=上一步(&B)
-ButtonNext=下一步(&N)
-ButtonInstall=安装(&I)
-ButtonFinish=完成(&F)
-ButtonCancel=取消
+cn.SetupWindowTitle=安装 %1
+tw.SetupWindowTitle=安裝 %1
+en.SetupWindowTitle=Install %1
+cn.SelectLanguageTitle=选择安装语言
+tw.SelectLanguageTitle=選擇安裝語言
+en.SelectLanguageTitle=Setup language
+cn.SelectLanguageLabel=请选择安装语言。
+tw.SelectLanguageLabel=請選擇安裝語言。
+en.SelectLanguageLabel=Choose a language.
+cn.WizardSelectTasks=接入浏览器
+tw.WizardSelectTasks=接入瀏覽器
+en.WizardSelectTasks=Connect browsers
+cn.SelectTasksDesc=选择要连接到 Yopo 的浏览器
+tw.SelectTasksDesc=選擇要連接至 Yopo 的瀏覽器
+en.SelectTasksDesc=Choose browsers to connect to Yopo
+cn.SelectTasksLabel2=仅为勾选的浏览器新增连接，原有注册会保留。安装结束后请按引导添加扩展。只使用导航页时可跳过。
+tw.SelectTasksLabel2=僅為勾選的瀏覽器新增連線，會保留原有註冊。安裝結束後請依指引新增擴充功能。只使用導航頁時可略過。
+en.SelectTasksLabel2=Only selected browsers will be registered. Existing registrations stay in place. Add the extension after installation or skip this for dashboard-only use.
+cn.WizardReady=准备安装
+tw.WizardReady=準備安裝
+en.WizardReady=Ready to install
+cn.ReadyLabel1=即将为当前用户安装 [name]。
+tw.ReadyLabel1=即將為目前使用者安裝 [name]。
+en.ReadyLabel1=Ready to install [name] for the current user.
+cn.ReadyLabel2a=点击「安装」继续，或返回调整浏览器选项。
+tw.ReadyLabel2a=按「安裝」繼續，或返回調整瀏覽器選項。
+en.ReadyLabel2a=Click Install to continue or Back to change browser settings.
+cn.ReadyMemoDir=安装位置
+tw.ReadyMemoDir=安裝位置
+en.ReadyMemoDir=Installation folder
+cn.ReadyMemoTasks=附加选项
+tw.ReadyMemoTasks=附加選項
+en.ReadyMemoTasks=Additional options
+cn.WizardPreparing=正在准备安装
+tw.WizardPreparing=正在準備安裝
+en.WizardPreparing=Preparing to install
+cn.WizardInstalling=正在安装
+tw.WizardInstalling=正在安裝
+en.WizardInstalling=Installing
+cn.InstallingLabel=正在安装 [name]，请稍候。
+tw.InstallingLabel=正在安裝 [name]，請稍候。
+en.InstallingLabel=Please wait while [name] is installed.
+cn.FinishedHeadingLabel=Yopo 已安装
+tw.FinishedHeadingLabel=Yopo 已安裝
+en.FinishedHeadingLabel=Yopo is installed
+cn.FinishedLabel=请按引导在浏览器中加载扩展。也可以稍后从开始菜单打开「Yopo 接入指南」。
+tw.FinishedLabel=請依指引在瀏覽器中載入擴充功能。也可以稍後從開始功能表開啟「Yopo 接入指南」。
+en.FinishedLabel=Follow the guide to load the extension. You can also open Yopo Browser Setup from the Start menu later.
+cn.ClickFinish=点击「完成」退出安装程序。
+tw.ClickFinish=按「完成」結束安裝程式。
+en.ClickFinish=Click Finish to exit setup.
+cn.ButtonBack=上一步(&B)
+tw.ButtonBack=上一步(&B)
+en.ButtonBack=&Back
+cn.ButtonNext=下一步(&N)
+tw.ButtonNext=下一步(&N)
+en.ButtonNext=&Next
+cn.ButtonInstall=安装(&I)
+tw.ButtonInstall=安裝(&I)
+en.ButtonInstall=&Install
+cn.ButtonFinish=完成(&F)
+tw.ButtonFinish=完成(&F)
+en.ButtonFinish=&Finish
+cn.ButtonCancel=取消
+tw.ButtonCancel=取消
+en.ButtonCancel=Cancel
+cn.ExitSetupTitle=退出安装
+tw.ExitSetupTitle=結束安裝
+en.ExitSetupTitle=Exit setup
+cn.ExitSetupMessage=安装尚未完成。确定退出安装程序吗？
+tw.ExitSetupMessage=安裝尚未完成。確定結束安裝程式嗎？
+en.ExitSetupMessage=Setup is incomplete. Exit now?
+cn.ConfirmUninstall=确定卸载 %1 吗？Yopo 数据目录将保留。
+tw.ConfirmUninstall=確定解除安裝 %1 嗎？將保留 Yopo 資料目錄。
+en.ConfirmUninstall=Uninstall %1? The Yopo data folder will be retained.
+cn.WizardUninstalling=正在卸载
+tw.WizardUninstalling=正在解除安裝
+en.WizardUninstalling=Uninstalling
+cn.UninstallStatusLabel=正在卸载 %1，请稍候。
+tw.UninstallStatusLabel=正在解除安裝 %1，請稍候。
+en.UninstallStatusLabel=Removing %1. Please wait.
+cn.UninstalledAll=已卸载 %1。
+tw.UninstalledAll=已解除安裝 %1。
+en.UninstalledAll=%1 was removed.
+
+[CustomMessages]
+cn.Preview=内测版
+tw.Preview=內測版
+en.Preview=Preview
+cn.Register=注册浏览器连接
+tw.Register=註冊瀏覽器連線
+en.Register=Register browser connections
+cn.Temporary=临时扩展
+tw.Temporary=暫時擴充功能
+en.Temporary=temporary add-on
+cn.Desktop=创建桌面快捷方式
+tw.Desktop=建立桌面捷徑
+en.Desktop=Create a desktop shortcut
+cn.Shortcuts=快捷方式
+tw.Shortcuts=捷徑
+en.Shortcuts=Shortcuts
+cn.NewTab=新标签页
+tw.NewTab=新分頁
+en.NewTab=New tab
+cn.NewTabOption=使用 Yopo 离线导航作为浏览器新标签页（需重新加载扩展）
+tw.NewTabOption=使用 Yopo 離線導航作為瀏覽器新分頁（需重新載入擴充功能）
+en.NewTabOption=Use the offline Yopo dashboard for new tabs (reload the extension)
+cn.Guide=Yopo 接入指南
+tw.Guide=Yopo 接入指南
+en.Guide=Yopo Browser Setup
+cn.OpenGuide=打开浏览器接入指南
+tw.OpenGuide=開啟瀏覽器接入指南
+en.OpenGuide=Open browser setup guide
+cn.Detected=已检测到
+tw.Detected=已偵測到
+en.Detected=Detected
+cn.InUse=Yopo 程序仍在使用或无法写入。请先暂停所连接的扩展，退出 Yopo 服务，关闭相关浏览器后重试。
+tw.InUse=Yopo 程式仍在使用或無法寫入。請暫停已連接的擴充功能，結束 Yopo 服務，關閉相關瀏覽器後重試。
+en.InUse=Yopo is running or not writable. Pause connected extensions, stop Yopo, close the relevant browsers and try again.
+cn.Existing=已有其他 Yopo 注册或清单，原有设置已保留。请取消勾选该浏览器，或先按原安装方式完成迁移。
+tw.Existing=已有其他 Yopo 註冊或資訊清單，已保留原設定。請取消勾選該瀏覽器，或先依原安裝方式完成移轉。
+en.Existing=already has a Yopo registration or manifest. Existing settings have been kept. Deselect this browser or finish the migration first.
+cn.Occupied=安装位置已被其他程序占用或已改变，未覆盖原文件。请核对目录后重试。
+tw.Occupied=安裝位置已被其他程式占用或已變更，未覆寫原檔案。請核對目錄後重試。
+en.Occupied=The installation path has changed or belongs to another program. No files were overwritten. Check the path and retry.
+cn.NewTabFailed=无法设置新标签页，请先核对扩展是否在使用中。
+tw.NewTabFailed=無法設定新分頁，請先確認擴充功能是否使用中。
+en.NewTabFailed=Could not configure new tabs. Check whether the extension is in use.
+cn.RegistrationFailed=无法注册本机服务，请检查权限和已有注册后重试。
+tw.RegistrationFailed=無法註冊本機服務，請檢查權限和現有註冊後重試。
+en.RegistrationFailed=Could not register the native host. Check permissions and existing registrations before retrying.
 
 [Tasks]
-Name: "chrome"; Description: "Google Chrome{code:Detected|Google\Chrome\Application\chrome.exe}"; GroupDescription: "注册浏览器连接"; Flags: unchecked
-Name: "edge"; Description: "Microsoft Edge{code:Detected|Microsoft\Edge\Application\msedge.exe}"; GroupDescription: "注册浏览器连接"; Flags: unchecked
-Name: "firefox"; Description: "Mozilla Firefox（临时扩展）{code:Detected|Mozilla Firefox\firefox.exe}"; GroupDescription: "注册浏览器连接"; Flags: unchecked
-Name: "desktop"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"; Flags: unchecked
-Name: "newtab"; Description: "使用 Yopo 离线导航作为浏览器新标签页（需重新加载扩展）"; GroupDescription: "新标签页"; Flags: unchecked
+Name: "chrome"; Description: "Google Chrome{code:Detected|Google\Chrome\Application\chrome.exe}"; GroupDescription: "{cm:Register}"; Flags: unchecked
+Name: "edge"; Description: "Microsoft Edge{code:Detected|Microsoft\Edge\Application\msedge.exe}"; GroupDescription: "{cm:Register}"; Flags: unchecked
+Name: "firefox"; Description: "Mozilla Firefox ({cm:Temporary}){code:Detected|Mozilla Firefox\firefox.exe}"; GroupDescription: "{cm:Register}"; Flags: unchecked
+Name: "desktop"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Shortcuts}"; Flags: unchecked
+Name: "newtab"; Description: "{cm:NewTabOption}"; GroupDescription: "{cm:NewTab}"; Flags: unchecked
 
 [Dirs]
 Name: "{app}\native-hosts"
@@ -81,18 +210,17 @@ Source: "{#SourceRoot}\setup.html"; DestDir: "{app}"; Flags: ignoreversion; Afte
 
 [Icons]
 Name: "{userprograms}\Yopo\Yopo"; Filename: "{app}\yopo.exe"; Parameters: "open"; WorkingDir: "{app}"; Check: not FileExists(ExpandConstant('{userprograms}\Yopo\Yopo.lnk'))
-Name: "{userprograms}\Yopo\Yopo 接入指南"; Filename: "{app}\setup.html"; IconFilename: "{app}\yopo.exe"; Check: not FileExists(ExpandConstant('{userprograms}\Yopo\Yopo 接入指南.lnk'))
+Name: "{userprograms}\Yopo\{cm:Guide}"; Filename: "{app}\setup.html"; IconFilename: "{app}\yopo.exe"; Check: not FileExists(ExpandConstant('{userprograms}\Yopo\{cm:Guide}.lnk'))
 Name: "{userdesktop}\Yopo"; Filename: "{app}\yopo.exe"; Parameters: "open"; WorkingDir: "{app}"; Tasks: desktop; Check: not FileExists(ExpandConstant('{userdesktop}\Yopo.lnk'))
 
 [Run]
-Filename: "{app}\setup.html"; Description: "打开浏览器接入指南"; Flags: postinstall shellexec nowait skipifsilent
+Filename: "{app}\setup.html"; Description: "{cm:OpenGuide}"; Flags: postinstall shellexec nowait skipifsilent
 
 [Code]
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupId}_is1';
   HostName = 'app.yopo.native';
   Owner = '{#SetupId}/v1';
-  InUse = 'Yopo 程序仍在使用或无法写入。请先暂停所连接的扩展，退出 Yopo 服务，关闭相关浏览器后重试。';
 
 type
   THost = record
@@ -111,7 +239,7 @@ begin
      FileExists(ExpandConstant('{commonpf32}\') + Param) or
      FileExists(ExpandConstant('{localappdata}\') + Param) or
      FileExists(ExpandConstant('{localappdata}\Programs\') + Param) then
-    Result := '  ·  已检测到';
+    Result := '  ·  ' + CustomMessage('Detected');
 end;
 
 function IsLink(const Path: String): Boolean;
@@ -177,7 +305,7 @@ begin
   DefineHosts;
   for I := 0 to 2 do begin
     if WizardIsTaskSelected(Lowercase(Hosts[I].Browser)) and Conflict(Hosts[I]) then begin
-      Result := Hosts[I].Browser + ' 已有其他 Yopo 注册或清单，原有设置已保留。请取消勾选该浏览器，或先按原安装方式完成迁移。';
+      Result := Hosts[I].Browser + ' ' + CustomMessage('Existing');
       exit;
     end;
   end;
@@ -223,11 +351,11 @@ begin
     (DirExists(Folder) and
      (not RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Previous) or
       (CompareText(RemoveBackslashUnlessRoot(Previous), Folder) <> 0))) then begin
-    Result := '安装位置已被其他程序占用或已改变，未覆盖原文件。请核对目录后重试。' + #13#10 + Folder;
+    Result := CustomMessage('Occupied') + #13#10 + Folder;
     exit;
   end;
   if not FreeToUpdate then begin
-    Result := InUse;
+    Result := CustomMessage('InUse');
     exit;
   end;
   Result := RegistrationConflict;
@@ -271,13 +399,13 @@ begin
     ExtractTemporaryFile('firefox-mv3-newtab.json');
     if not CopyFile(ExpandConstant('{tmp}\extension-newtab.json'), ExpandConstant('{app}\apps\extension\manifest.json'), False) or
        not CopyFile(ExpandConstant('{tmp}\firefox-mv3-newtab.json'), ExpandConstant('{app}\apps\firefox-mv3\manifest.json'), False) then
-      RaiseException('无法设置新标签页，请先核对扩展是否在使用中。');
+      RaiseException(CustomMessage('NewTabFailed'));
   end;
   for I := 0 to 2 do begin
     if WizardIsTaskSelected(Lowercase(Hosts[I].Browser)) and not Owned(Hosts[I]) then begin
       Added[I] := RegisterHost(Hosts[I]);
       if not Added[I] then
-        RaiseException('无法为 ' + Hosts[I].Browser + ' 注册本机服务，请检查权限和已有注册后重试。');
+        RaiseException(Hosts[I].Browser + ' · ' + CustomMessage('RegistrationFailed'));
     end;
   end;
 end;
@@ -299,7 +427,7 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := FreeToUpdate;
-  if not Result then SuppressibleMsgBox(InUse, mbError, MB_OK, IDOK);
+  if not Result then SuppressibleMsgBox(CustomMessage('InUse'), mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

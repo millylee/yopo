@@ -119,7 +119,7 @@ function Shelf({ state }: { state: Snapshot }) {
           <span className="name">
             <b>{label}</b>
             <small>
-              {tree?.children.get(n.id)?.length ?? 0} {t('项', '項', 'items')}
+              {tree?.children.get(n.id)?.length ?? 0} {t('项', '項', (tree?.children.get(n.id)?.length ?? 0)===1?'item':'items')}
             </small>
           </span>
         </button>

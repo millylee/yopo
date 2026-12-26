@@ -52,13 +52,13 @@ export function Preview({ plan, source, destination, roots, busy, onCancel, onCo
       </div>
       <p>
         {t('已选 ', '已選擇 ', 'Selected ')}
-        {plan.roots} {t('项，含 ', '項，含 ', 'items, including ')}
-        {plan.bookmarks} {t('个书签、', '個書籤、', 'bookmarks and ')}
+        {plan.roots} {t('项，含 ', '項，含 ', plan.roots === 1 ? 'item, including ' : 'items, including ')}
+        {plan.bookmarks} {t('个书签、', '個書籤、', plan.bookmarks === 1 ? 'bookmark and ' : 'bookmarks and ')}
         {plan.folders}{' '}
         {t(
           '个文件夹。保留文件夹内部结构与顺序。',
           '個資料夾。保留資料夾內的結構與順序。',
-          'folders. Folder hierarchy and order are preserved.',
+          (plan.folders === 1 ? 'folder' : 'folders') + '. Folder hierarchy and order are preserved.',
         )}
       </p>
       <ol>
@@ -70,7 +70,7 @@ export function Preview({ plan, source, destination, roots, busy, onCancel, onCo
               <small>
                 {' '}
                 {t('· 含 ', '· 含 ', '· Includes ')}
-                {row.end - row.index - 1} {t('个子项', '個子項目', 'descendants')}
+                {row.end - row.index - 1} {t('个子项', '個子項目', row.end - row.index === 2 ? 'descendant' : 'descendants')}
               </small>
             )}
             {row.item.url && row.item.title && (

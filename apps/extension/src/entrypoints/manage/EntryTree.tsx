@@ -56,7 +56,7 @@ function Entry({
       (!row.movable
         ? t('只能整组移动或保留在原处', '只能整組移動或保留在原處', 'Move the entire group or leave it in place')
         : '')
-  const detail = folder ? end - index - 1 + t(' 个子项', ' 個子項目', ' descendants') : url
+  const detail = folder ? end - index - 1 + t(' 个子项', ' 個子項目', end - index === 2 ? ' descendant' : ' descendants') : url
   return (
     <li className={'tree-row' + (checked ? ' checked' : '')}>
       <span className="indent" style={{ width: Math.min(depth, 8) * 18 }} aria-hidden="true" />
@@ -138,7 +138,7 @@ export function EntryTree({ rows, source, selected, setSelected, selection, disa
       <div className="toolbar">
         <small>
           {searching ? t('匹配 ', '符合 ', 'Matches ') : t('共 ', '共 ', 'Total ')}
-          {matches} {t('项', '項', 'items')}
+          {matches} {t('项', '項', (matches)===1?'item':'items')}
         </small>
         <Button
           id="select-all"
@@ -176,7 +176,7 @@ export function EntryTree({ rows, source, selected, setSelected, selection, disa
           <li className="more">
             <Button onClick={() => setLimit((n) => n + pageSize)}>
               {t('显示更多 · 剩余 ', '顯示更多 · 剩餘 ', 'Show more · Remaining ')}
-              {display.length - limit} {t('项', '項', 'items')}
+              {display.length - limit} {t('项', '項', (display.length - limit)===1?'item':'items')}
             </Button>
           </li>
         )}

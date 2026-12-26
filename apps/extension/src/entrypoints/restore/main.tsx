@@ -255,8 +255,8 @@ function Recovery() {
           <p id="counts">
             {t('匹配', '符合', 'Matched')} {preview.counts.matched} ·{' '}
             {t('保留新增项', '保留新增項目', 'Kept extras')} {preview.counts.retained} ·{' '}
-            {t('待补回', '待補回', 'To restore')} {preview.counts.folders} {t('个文件夹', '個資料夾', 'folders')}{' '}
-            · {preview.counts.bookmarks} {t('个书签', '個書籤', 'bookmarks')}
+            {t('待补回', '待補回', 'To restore')} {preview.counts.folders} {t('个文件夹', '個資料夾', preview.counts.folders === 1 ? 'folder' : 'folders')}{' '}
+            · {preview.counts.bookmarks} {t('个书签', '個書籤', preview.counts.bookmarks === 1 ? 'bookmark' : 'bookmarks')}
           </p>
           {preview.additions.length > 0 && (
             <ul>

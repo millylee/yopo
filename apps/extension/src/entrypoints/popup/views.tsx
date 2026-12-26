@@ -106,7 +106,7 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
       <div className="source-counts">
         {choices.map((choice) => (
           <span key={choice.scope} data-source={choice.scope} className="source-badge">
-            {sourceLabel()[choice.scope]} · {choice.count} {t('项', '項', 'items')}
+            {sourceLabel()[choice.scope]} · {choice.count} {t('项', '項', (choice.count)===1?'item':'items')}
           </span>
         ))}
       </div>
@@ -121,7 +121,7 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           <>
             {t('将创建 Yopo 目录，接入 ', '將建立 Yopo 目錄，連接 ', 'A Yopo folder will connect ')}
             {spaces.length} {t('个空间的 ', '個空間的 ', 'spaces with ')}
-            {total} {t('个条目。', '個項目。', 'items.')}
+            {total} {t('个条目。', '個項目。', total===1?'item.':'items.')}
           </>
         )}
       </p>
@@ -130,7 +130,7 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           {t('导入到', '匯入至', 'Import to ')}
           {joining ? t('当前', '目前', 'current') : t('初始', '初始', 'initial')}
           {t('空间 · ', '空間 · ', ' space · ')}
-          {selected.size} {t('项', '項', 'items')}
+          {selected.size} {t('项', '項', (selected.size)===1?'item':'items')}
         </h2>
         {eligible.length > 0 && (
           <Button className="text" onClick={() => setSelected(new Set(all ? [] : eligible.map((n) => n.id)))}>
@@ -500,8 +500,8 @@ function NativeReviewPanel({
       </h2>
       <p id="native-review-count">
         {t('共 ', '共 ', 'Total ')}
-        {bookmarks} {t('个书签、', '個書籤、', 'bookmarks and ')}
-        {folders} {t('个文件夹', '個資料夾', 'folders')}
+        {bookmarks} {t('个书签、', '個書籤、', bookmarks === 1 ? 'bookmark and ' : 'bookmarks and ')}
+        {folders} {t('个文件夹', '個資料夾', folders === 1 ? 'folder' : 'folders')}
       </p>
       {misplaced && review.destinations && (
         <select
@@ -544,7 +544,7 @@ function NativeReviewPanel({
           <li>
             <Button className="text" onClick={() => setLimit(limit + 50)}>
               {t('显示更多 · 剩余 ', '顯示更多 · 剩餘 ', 'Show more · Remaining ')}
-              {items.length - limit} {t('项', '項', 'items')}
+              {items.length - limit} {t('项', '項', (items.length - limit)===1?'item':'items')}
             </Button>
           </li>
         )}

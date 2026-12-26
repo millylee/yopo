@@ -123,7 +123,7 @@ function Workspace({ data, busy, pending, plan, cancel, send }: WorkspaceProps) 
               >
                 {sources.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {spaceLabel(s)} · {counts.get(s.id) ?? 0} {t('项', '項', 'items')}
+                    {spaceLabel(s)} · {counts.get(s.id) ?? 0} {t('项', '項', (counts.get(s.id) ?? 0)===1?'item':'items')}
                   </option>
                 ))}
               </select>
@@ -171,12 +171,12 @@ function Workspace({ data, busy, pending, plan, cancel, send }: WorkspaceProps) 
             <div className="summary" aria-live="polite">
               <strong>
                 {t('已选 ', '已選擇 ', 'Selected ')}
-                {roots.length} {t('项', '項', 'items')}
+                {roots.length} {t('项', '項', (roots.length)===1?'item':'items')}
               </strong>
               <small>
                 {t('含 ', '含 ', 'Includes ')}
-                {bookmarks} {t('个书签、', '個書籤、', 'bookmarks and ')}
-                {folders} {t('个文件夹', '個資料夾', 'folders')}
+                {bookmarks} {t('个书签、', '個書籤、', bookmarks === 1 ? 'bookmark and ' : 'bookmarks and ')}
+                {folders} {t('个文件夹', '個資料夾', folders === 1 ? 'folder' : 'folders')}
               </small>
             </div>
             {source === FIXED && (

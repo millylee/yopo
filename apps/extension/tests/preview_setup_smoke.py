@@ -32,6 +32,7 @@ def exercise(work):
             page.on('pageerror', lambda err: errors.append(str(err)))
             page.on('request', lambda req: errors.append(req.url) if not req.url.startswith('file:') else None)
             page.goto((PREVIEW / 'setup.html').as_uri())
+            expect(page.locator('html')).to_have_attribute('lang', 'zh-CN')
             assert page.locator('header img').evaluate('img => img.naturalWidth > 0')
             assert manifest['version'] in page.locator('header').inner_text()
             if os.getenv('YOPO_PREVIEW_SCREENSHOT'):
@@ -43,10 +44,24 @@ def exercise(work):
                 expect(page.locator('#url')).to_have_text(expected)
                 path = PREVIEW / ('apps/firefox-mv3/manifest.json' if firefox else 'apps/extension')
                 assert page.locator('#path').inner_text() == str(path)
-                if not firefox:
-                    expect(page.locator('#notice')).to_contain_text(BETA_ID)
                 page.set_viewport_size({'width': 360, 'height': 760})
-                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                for locale, heading, temp, copy in [
+                    ('en','Connect your browser to Yopo','temporary','Copy path'),
+                    ('zh-TW','將 Yopo 接入瀏覽器','暫時','複製路徑'),
+                    ('zh-CN','把 Yopo 接入浏览器','临时','复制路径'),
+                ]:
+                    page.locator('#language').select_option(locale)
+                    expect(page.locator('html')).to_have_attribute('lang',locale)
+                    expect(page.locator('h1')).to_have_text(heading)
+                    expect(page.locator('[data-copy=path]')).to_have_text(copy)
+                    expect(page.locator('[data-browser="' + key + '"]')).to_have_attribute('aria-pressed','true')
+                    expect(page.locator('#url')).to_have_text(expected)
+                    assert page.locator('#path').inner_text() == str(path)
+                    if firefox:
+                        expect(page.locator('#install')).to_contain_text(temp)
+                    else:
+                        expect(page.locator('#notice')).to_contain_text(BETA_ID)
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert not errors, errors
         finally:
             browser.close()
