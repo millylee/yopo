@@ -146,7 +146,7 @@ function singleBoard(tree: NativeNode[], b: Binding): NativeNode[] {
   })
   const managed = bar.children.filter((n) => !fixed(b, n))
   requireSafe(
-    [...managed, ...spaces].every((n) => canManage(n, scope)),
+    [...managed, ...spaces.filter((_, i) => b.spaces[i]?.id !== b.active)].every((n) => canManage(n, scope)),
     '条目不属于所选书签范围、受管理或网址不受支持。请核对后重试。',
   )
   const archive = store.children.find((n) => n.id === b.archive)
@@ -360,7 +360,7 @@ export async function resume(
     '恢复进度无效，已暂停。',
   )
   requireSafe(
-    job.type !== 'switch' ||
+    (job.type !== 'switch' && job.type !== 'repair') ||
       (Object.keys(job.created).length === 0 &&
         job.steps.every((s) => s.kind === 'move' && (s.index === undefined || s.index === 0))),
     '切换任务仅支持移动。',
@@ -370,7 +370,7 @@ export async function resume(
   // Chrome to move between the device and a Google account.
   const owner = new Map<string, Scope>()
   if (job.binding.peer) {
-    const cut = job.binding.spaces.length + 2
+    const cut = job.binding.spaces.length + (job.type === 'repair' ? 3 : 2)
     requireSafe(expected.length === cut * (job.binding.accountOffline ? 1 : 2), '事务的书签来源数量已改变。')
     function mark(n: NativeNode, scope: Scope) {
       requireSafe(!owner.has(n.id), '事务中出现重复的书签 ID。')

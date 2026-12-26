@@ -7,6 +7,15 @@ import { inspectSource, LocalMigration } from './migration.ts'
 import { boardFrom, equal, requireSafe, resume, switchPlan } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import { guardCapture, snapshotPrivate } from './privacy.ts'
+import {
+  keepPlan,
+  normalBoard,
+  rememberLocations,
+  repairBoard,
+  reviewContext,
+  transferPlan,
+} from './nativeReview.ts'
+import { planNativeDrag } from './drag.ts'
 import type {
   ApplyRequest,
   BackupRequest,
@@ -26,6 +35,8 @@ import type {
   SyncOptions,
   TransferJob,
 } from './types.ts'
+
+export class NativeDragPending extends Error {}
 
 export class Bridge {
   private readonly storage: BridgeOptions['storage']
@@ -247,7 +258,9 @@ export class Bridge {
     await this.sync()
   }
 
-  private async commitBoard(binding: Binding, board: NativeNode[]) {
+  private async commitBoard(binding: Binding, board: NativeNode[], job?: Job) {
+    if (job?.type === 'repair') board = normalBoard(board, binding)
+    const misplacedIndex = await rememberLocations(this.storage, binding, board, undefined, job)
     const snapshot = binding.peer
       ? {
           sourceSnapshot: snapshotSources(
@@ -263,6 +276,7 @@ export class Bridge {
       transferJob: null,
       progress: null,
       attachJob: null,
+      ...(misplacedIndex ? { misplacedIndex } : {}),
       ...snapshot,
     })
   }
@@ -301,26 +315,32 @@ export class Bridge {
     await resume(
       { ...job, ...progress },
       {
-        read: async () => boardFrom(await this.api.getTree(), job.binding),
+        read: async () =>
+          (job.type === 'repair' ? repairBoard : boardFrom)(await this.api.getTree(), job.binding),
         api: this.api,
         persist: (progress) => this.storage.set({ progress }),
-        commit: (binding, board) => this.commitBoard(binding, board),
+        commit: (binding, board) => this.commitBoard(binding, board, job),
       },
     )
   }
 
   private async execute(before: NativeNode[], old: Binding, plan: Plan, type: Job['type']): Promise<void> {
+    const job: Job = { before, ...plan, type, at: Date.now() }
     if (!plan.steps.length) {
-      await this.commitBoard(plan.binding, before)
+      await this.commitBoard(plan.binding, before, job)
       return
     }
-    const job: Job = { before, ...plan, type, at: Date.now() }
     // Only plain toolbar switches have independent top-level moves.
     // Keep strict one-step checkpoints for short jobs and projections.
     if (type === 'switch' && this.api.get && plan.steps.length >= 16) job.batchSize = 32
     const progress: Progress = { done: 0, created: {} }
     const backup = { before, binding: old, at: job.at }
-    await this.storage.set({ job, progress, transferJob: null, [type + 'Backup']: backup })
+    await this.storage.set({
+      job,
+      progress,
+      transferJob: null,
+      [type === 'repair' ? 'nativeReviewBackup' : type + 'Backup']: backup,
+    })
     await this.continueJob(job, progress)
   }
 
@@ -382,11 +402,71 @@ export class Bridge {
     return this.manager()
   }
 
+  private async reviewContext() {
+    const state = await this.storage.get([
+      'binding',
+      'job',
+      'progress',
+      'paused',
+      'joinJob',
+      'attachJob',
+      'migrationJob',
+      'transferJob',
+      'outbox',
+      'missing',
+      'revision',
+      'misplacedIndex',
+      'privateIndex',
+      'sourceSnapshot',
+    ])
+    if (!state.binding || state.job || state.transferJob) return
+    return reviewContext(await this.api.getTree(), state)
+  }
+
+  async nativeReview() {
+    return (await this.reviewContext())?.review
+  }
+
+  async resolveNative(token: string, choice: 'apply' | 'keep', confirmed: boolean) {
+    const issue = await this.checkSource()
+    if (issue) throw new Error(issue.message)
+    const ctx = await this.reviewContext()
+    const stale = '预览已失效或书签发生变化，请重新核对。'
+    requireSafe(
+      ctx && confirmed === true && ctx.review.token === token && (choice === 'apply' || choice === 'keep'),
+      stale,
+    )
+    const { binding, before, board } = ctx
+    const keep = choice === 'keep' ? keepPlan(ctx) : undefined
+    if (!keep) requireSafe(ctx.review.canApply, ctx.review.reason ?? stale)
+    const job = keep ? undefined : transferPlan(ctx, await this.state())
+    const verify = async () => {
+      const raw = await this.api.getTree()
+      requireSafe(equal((ctx.drag ? boardFrom : repairBoard)(raw, binding), before), stale)
+      await guardCapture(this.storage, binding, raw, board)
+      await this.beforeCapture?.(raw, binding)
+    }
+    await verify()
+    await this.backup('switch', binding, before)
+    await verify()
+    const nativeReviewBackup = { at: Date.now(), before, binding }
+    if (job) {
+      // Persist the same operation ID before sending it. For a native drag
+      // the browser already moved the item, so there are no native steps.
+      await this.storage.set({ nativeReviewBackup, transferJob: job, movePreview: null })
+      await this.resumeTransfer(job, true)
+    } else {
+      await this.storage.set({ nativeReviewBackup, movePreview: null })
+      await this.execute(before, binding, keep!, 'repair')
+    }
+    await this.sync()
+  }
+
   private async resumeTransfer(job: TransferJob, wake: boolean) {
     const { binding, before, request, plan } = job
     const unchanged = async () =>
       requireSafe(
-        equal(before, boardFrom(await this.api.getTree(), plan.binding)),
+        equal(before, (job.repair ? repairBoard : boardFrom)(await this.api.getTree(), plan.binding)),
         '移动过程中书签已变化，已保留备份和任务。请先核对并恢复移动前的书签。',
       )
     await unchanged()
@@ -405,7 +485,7 @@ export class Bridge {
       throw new Error('公共空间已变化，请重新同步和预览。')
     }
     await unchanged()
-    await this.execute(before, binding, plan, 'projection')
+    await this.execute(before, binding, plan, job.repair ? 'repair' : 'projection')
   }
 
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
@@ -436,6 +516,8 @@ export class Bridge {
     }
     const tree = await this.api.getTree()
     const board = boardFrom(tree, binding)
+    const misplacedIndex = await rememberLocations(this.storage, binding, board, tree)
+    if (misplacedIndex) await this.storage.set({ misplacedIndex })
     await guardCapture(this.storage, binding, tree, board)
     // Keep the latest complete fixed subtrees. Never overwrite them with a
     // partial or empty tree after the browser drops its account roots.
@@ -450,19 +532,22 @@ export class Bridge {
       }
     }
     await this.beforeCapture?.(tree, binding)
-    const b = await this.saveCapture(binding, board, { approved }, outbox)
-    let index = 0
-    while (index < outbox.length) {
-      const request = outbox[index]
-      requireSafe(request, '待同步操作无效。')
-      const result = await this.native({ ...request, wake })
-      if (result.status === 'queued') index++
-      else {
-        outbox.splice(index, 1)
-        await this.storage.set({ outbox })
+    // A drag may have happened after an offline edit. Drain already
+    // authorized operations first, without capturing the move as an edit.
+    if (planNativeDrag(board, binding)) {
+      if (outbox.length) {
+        await this.flushOutbox(outbox, wake)
+        const remote = await this.state(wake)
+        const byId = new Map(remote.nodes.map((n) => [n.id, n]))
+        const links = binding.links.concat(binding.peer?.links ?? [])
+        if (links.every((l) => equal(l.node, byId.get(l.node.id))))
+          await this.storage.set({ revision: remote.revision })
       }
+      await this.storage.set({ missing: [] })
+      throw new NativeDragPending('检测到跨空间移动，请在扩展中核对，或将条目移回原目录。')
     }
-    requireSafe(index === 0, '已在本机暂存，待服务确认。')
+    const b = await this.saveCapture(binding, board, { approved }, outbox)
+    await this.flushOutbox(outbox, wake)
     const remote = await this.state(wake)
     // A Web transfer can make projection wait for a newly discovered space.
     // The user must still be able to see and attach it from the popup.
@@ -484,6 +569,21 @@ export class Bridge {
       lastSync: Date.now(),
       revision: remote.revision,
     })
+  }
+
+  private async flushOutbox(outbox: ApplyRequest[], wake: boolean) {
+    let index = 0
+    while (index < outbox.length) {
+      const request = outbox[index]
+      requireSafe(request, '待同步操作无效。')
+      const result = await this.native({ ...request, wake })
+      if (result.status === 'queued') index++
+      else {
+        outbox.splice(index, 1)
+        await this.storage.set({ outbox })
+      }
+    }
+    requireSafe(index === 0, '已在本机暂存，待服务确认。')
   }
 
   async switchTo(id: string): Promise<void> {

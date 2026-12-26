@@ -76,7 +76,8 @@ export async function guardCapture(storage: StorageApi, b: Binding, tree: Native
       managed,
       childrenOf(board, side.bar).filter((n) => !fixed(side, n)),
     )
-    for (const space of side.spaces) remember(managed, childrenOf(board, space.folder))
+    for (const space of side.spaces)
+      if (space.id !== side.active) remember(managed, childrenOf(board, space.folder))
   }
   const missing = sides.flatMap((s) => s.links).filter((link) => !managed.has(link.native))
   if (missing.length) {
@@ -110,6 +111,11 @@ export async function guardCapture(storage: StorageApi, b: Binding, tree: Native
       oldSize !== ids.size
     )
       await storage.set({ privateIndex: index })
+  }
+  const { misplacedIndex } = await storage.get('misplacedIndex')
+  if (misplacedIndex?.clientId === b.clientId) {
+    const linked = new Set(sides.flatMap((s) => s.links.map((l) => l.native)))
+    for (const id of misplacedIndex.protectedIds) if (!linked.has(id)) ids.add(id)
   }
   if ([...managed].some((id) => ids.has(id))) {
     await storage.set({ missing: [] })

@@ -1,5 +1,5 @@
 export type * from './types.ts'
 export * from './tree.ts'
 export { collect, projection } from './reconcile.ts'
-export { Bridge } from './bridge.ts'
+export { Bridge, NativeDragPending } from './bridge.ts'
 export { inspectSource } from './migration.ts'

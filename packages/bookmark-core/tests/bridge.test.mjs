@@ -1574,3 +1574,181 @@ test('a recovery never assumes an unrecorded full batch plus another move',async
   assert.equal(h.calls.length,33)
   assert.equal(h.local.binding.active,'work')
 })
+
+async function reviewFixture(make=harness) {
+  const h=upgrade(make())
+  await h.enable()
+  h.work=h.local.binding.spaces.find(s=>s.id==='work').folder
+  h.home=h.local.binding.spaces.find(s=>s.id==='home').folder
+  h.add=(parentId,title)=>h.api.create({parentId,title,url:'https://test.example/'+title})
+  return h
+}
+
+for(const [name,make] of [['Chromium',harness],['Firefox',firefox]]){
+  test(name+' active parking, store and archive are reviewed while regular edits continue',async()=>{
+    const h=await reviewFixture(make)
+    const {archive,store}=h.local.binding
+    const misplaced=[await h.add(h.work,'parking'),await h.add(store,'root'),await h.add(archive,'archive')]
+    await h.add(h.bar.id,'regular')
+    await h.bridge.sync()
+    const review=await h.boot().nativeReview()
+    assert.equal(review.kind,'misplaced')
+    assert.deepEqual(review.items.map(n=>n.title),['root','parking','archive'])
+    assert.equal(review.bookmarks,3)
+    assert(h.db.nodes.some(n=>n.title==='regular'))
+    assert(!h.db.nodes.some(n=>misplaced.some(m=>m.title===n.title)))
+    const before=clone(h.tree)
+    await assert.rejects(h.bridge.resolveNative(review.token,'apply',false),/失效/)
+    assert.deepEqual(h.tree,before)
+    await h.boot().resolveNative(review.token,'apply',true)
+    assert.equal(await h.bridge.nativeReview(),undefined)
+    assert.equal(h.lookup(h.work).children.length,0)
+    for(const item of misplaced){
+      assert.equal(h.lookup(item.id).parentId,h.bar.id)
+      assert.equal(h.db.nodes.filter(n=>n.title===item.title&&n.spaceId==='work').length,1)
+    }
+    const ids=clone(h.bar.children)
+    await h.bridge.switchTo('home')
+    await h.bridge.switchTo('work')
+    assert.deepEqual(h.bar.children,ids)
+  })
+
+  test(name+' native folder transfer changes only logical placement, including lost ACK recovery',async()=>{
+    const h=await reviewFixture(make)
+    const before=clone(h.db.nodes)
+    const treeIds=before.filter(n=>['开发','GitLab'].includes(n.title)).map(n=>n.id)
+    await h.api.move('3',{parentId:h.home,index:0})
+    const tree=clone(h.tree)
+    h.calls.length=0
+    await assert.rejects(h.bridge.sync(),/跨空间/)
+    const review=await h.bridge.nativeReview()
+    assert.equal(review.kind,'drag')
+    assert.equal(review.folders,1)
+    assert.equal(review.bookmarks,1)
+    assert.equal(review.canKeep,false)
+    assert.deepEqual(h.db.nodes,before)
+    await assert.rejects(h.bridge.resolveNative(review.token,'keep',true))
+    h.db.failAfterWrite=true
+    await assert.rejects(h.bridge.resolveNative(review.token,'apply',true),/断连/)
+    assert(h.local.transferJob)
+    h.db.failAfterWrite=false
+    await h.boot().sync()
+    assert.equal(h.local.transferJob,null)
+    assert.equal(await h.bridge.nativeReview(),undefined)
+    assert.deepEqual(h.tree,tree)
+    assert.deepEqual(h.calls,[])
+    assert.deepEqual(h.db.wire.slice(-2),[h.db.applied.at(-1),h.db.applied.at(-1)])
+    assert.equal(h.db.nodes.length,before.length)
+    for(const id of treeIds)assert(h.db.nodes.some(n=>n.id===id&&n.spaceId==='home'&&!n.deletedAt))
+    await h.boot().switchTo('home')
+    assert.equal(h.bar.children.find(n=>n.id==='3').children[0].id,'4')
+  })
+}
+
+test('only manually added archive items are surfaced, never previous remote retirements',async()=>{
+  const h=await reviewFixture()
+  const home=h.lookup(h.home)
+  const archived=home.children.find(n=>n.children)
+  for(const row of h.db.nodes.filter(n=>['b','c'].includes(n.id)))row.deletedAt=123
+  await h.bridge.sync()
+  assert.equal(await h.bridge.nativeReview(),undefined)
+  const id=(await h.add(archived.id,'nested')).id
+  await h.boot().sync()
+  const review=await h.bridge.nativeReview()
+  assert.deepEqual(review.items.map(n=>n.title),['nested'])
+  await h.bridge.resolveNative(review.token,'keep',true)
+  assert.equal(h.lookup(id).parentId,archived.id)
+  assert.equal(await h.boot().nativeReview(),undefined)
+  assert(!h.db.nodes.some(n=>n.title==='nested'))
+  delete h.local.misplacedIndex
+  assert.equal(await h.boot().nativeReview(),undefined)
+})
+
+test('one interrupted repair moves the original IDs once, stays recoverable and never duplicates',async()=>{
+  const h=await reviewFixture()
+  const ids=[(await h.add(h.local.binding.store,'one')).id,(await h.add(h.work,'two')).id]
+  const p=await h.bridge.nativeReview()
+  const original=h.api.move
+  h.api.move=async(...args)=>{await original(...args);throw Error('power loss')}
+  await assert.rejects(h.bridge.resolveNative(p.token,'apply',true),/power loss/)
+  assert.equal(h.local.job.type,'repair')
+  assert.equal(h.local.progress.done,0)
+  h.api.move=original
+  const rev=h.db.revision
+  await h.boot().sync()
+  await h.boot().sync()
+  assert.equal(h.db.revision,rev)
+  assert.deepEqual(h.bar.children.slice(-2).map(n=>n.id),ids)
+  assert.equal(h.local.job,null)
+  assert.equal(await h.bridge.nativeReview(),undefined)
+})
+
+test('stale review, changed server and failed backup never authorize later moves',async()=>{
+  const h=await reviewFixture()
+  const candidate=await h.add(h.work,'private')
+  const p=await h.bridge.nativeReview()
+  const before=clone(h.db.nodes)
+  h.lookup(candidate.id).title='changed'
+  await assert.rejects(h.bridge.resolveNative(p.token,'apply',true),/失效/)
+  const newer=await h.bridge.nativeReview()
+  h.db.backupFailed=true
+  await assert.rejects(h.bridge.resolveNative(newer.token,'apply',true),/备份/)
+  h.db.backupFailed=false
+  h.db.revision++
+  await assert.rejects(h.bridge.resolveNative(newer.token,'apply',true),/同步/)
+  assert.deepEqual(h.db.nodes,before)
+  assert.equal(h.lookup(candidate.id).parentId,h.work)
+  h.local.paused=true
+  await assert.rejects(h.bridge.resolveNative(newer.token,'keep',true))
+  assert.equal(h.lookup(candidate.id).parentId,h.work)
+})
+
+test('a mixed batch kept in the archive never becomes part of the normal upload queue',async()=>{
+  const h=await reviewFixture()
+  const {archive,store}=h.local.binding
+  const ids=[(await h.add(store,'private1')).id,(await h.add(h.work,'private2')).id]
+  await h.bridge.sync()
+  const p=await h.bridge.nativeReview()
+  const wire=clone(h.db.wire)
+  await h.bridge.resolveNative(p.token,'keep',true)
+  assert.deepEqual(h.lookup(archive).children.map(n=>n.id),ids)
+  await h.bridge.switchTo('home')
+  await h.boot().switchTo('work')
+  assert.deepEqual(h.db.wire,wire)
+  assert.equal(await h.boot().nativeReview(),undefined)
+  await h.api.move(ids[0],{parentId:h.bar.id})
+  await assert.rejects(h.boot().sync(),/未上传/)
+})
+
+test('dual-source review retains native owner, blocks account disappearance and never moves between roots',async()=>{
+  const h=upgrade(await dual())
+  await h.bridge.sync()
+  const {store}=h.local.binding.peer
+  const item=await h.api.create({parentId:store,title:'Account',url:'https://account.test/'})
+  const p=await h.bridge.nativeReview()
+  h.hide()
+  await assert.rejects(h.bridge.resolveNative(p.token,'apply',true))
+  assert(!h.db.nodes.some(n=>n.title==='Account'))
+  h.show()
+  await h.bridge.sync()
+  const q=await h.bridge.nativeReview()
+  await h.bridge.resolveNative(q.token,'apply',true)
+  assert.equal(h.lookup(item.id).parentId,h.account.bar.id)
+  assert.equal(h.db.nodes.filter(n=>n.title==='Account').length,1)
+})
+
+test('offline queue drains before a later drag and never takes the drag with it',async()=>{
+  const h=await reviewFixture()
+  h.db.status='queued'
+  h.lookup('5').title='edited'
+  await assert.rejects(h.bridge.sync(),/暂存/)
+  await h.api.move('5',{parentId:h.home})
+  h.db.status='committed'
+  await assert.rejects(h.boot().sync(),/跨空间/)
+  assert.deepEqual(h.local.outbox,[])
+  assert.equal(h.db.nodes.find(n=>n.title==='edited').spaceId,'work')
+  const review=await h.boot().nativeReview()
+  assert(review.canApply)
+  await h.bridge.resolveNative(review.token,'apply',true)
+  assert.equal(h.db.nodes.find(n=>n.title==='edited').spaceId,'home')
+})

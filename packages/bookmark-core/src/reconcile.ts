@@ -92,7 +92,7 @@ function collectOne(
       const before = prev.get(child.id) ?? null
       requireSafe(
         !before || before.spaceId === spaceId,
-        '检测到跨空间移动，已保留原数据。请将条目移回，再用「管理书签」移动。',
+        '检测到跨空间移动，请在扩展中核对，或将条目移回原目录。',
       )
       const url = child.url ?? ''
       const after: NodeRecord = {
@@ -137,9 +137,8 @@ function collectOne(
 
   const shared = publicRoots(b)
   for (const space of b.spaces) {
-    if (space.id === b.active) {
-      requireSafe(!childrenOf(board, space.folder).length, '当前空间的存放目录应为空，请把新条目放回书签栏。')
-    }
+    // The active space lives on the toolbar. Its parking folder is a possible
+    // save target in the browser UI; review its contents separately.
     const top = childrenOf(board, under(b, space))
     visit(
       top.filter((n) => !fixed(b, n) && !shared.has(n.id)),

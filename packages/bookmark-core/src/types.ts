@@ -81,7 +81,7 @@ export interface Plan {
 export interface Job extends Plan {
   before: NativeNode[]
   at: number
-  type: 'switch' | 'projection'
+  type: 'switch' | 'projection' | 'repair'
   /** The maximum unacknowledged prefix must survive worker upgrades. */
   batchSize?: number
 }
@@ -159,13 +159,23 @@ export interface AttachJob {
 // The job and its progress live in separate keys to avoid rewriting the snapshot
 // after every move. Both are written together when an operation is started.
 export interface TransferJob {
+  repair?: boolean
   before: NativeNode[]
   binding: Binding
   plan: Plan
   request: ApplyRequest
 }
 
+// These IDs are scoped to the browser profile and never leave storage.local.
+export interface MisplacedIndex {
+  clientId: string
+  archives: { bar: string; archive: string; ids: string[] }[]
+  protectedIds: string[]
+}
+
 export interface StorageState {
+  misplacedIndex?: MisplacedIndex
+  nativeReviewBackup?: Backup
   transferVersion?: number
   publicConflict?: boolean
   movePreview?: {
