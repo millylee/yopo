@@ -170,7 +170,8 @@ export function inspectUnified(tree: NativeNode[], b: Binding, state: StorageSta
   if (previous?.clientId !== b.clientId) return issue('缺少双来源快照。已暂停，请先检查备份。')
   if (
     transition &&
-    (state.job ||
+    (state.transferJob ||
+      state.job ||
       state.progress ||
       state.attachJob ||
       state.joinJob ||
@@ -244,6 +245,7 @@ export async function reconnectCandidate(tree: NativeNode[], state: StorageState
     state.outbox?.length ||
     state.attachJob ||
     state.missing?.length ||
+    state.transferJob ||
     state.job ||
     state.progress ||
     state.joinJob ||

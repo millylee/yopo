@@ -1,3 +1,4 @@
+import { PUBLIC_SPACE } from '@yopo/protocol'
 import type {
   Binding,
   BookmarksApi,
@@ -87,6 +88,15 @@ export function snapshotNode({ id, title, children, url }: NativeNode): NativeNo
 
 export function fixed(b: Binding, node: NativeNode): boolean {
   return b.fixed.includes(node.id) || (b.scope === 'firefox' && !node.children && node.url === undefined)
+}
+
+// Public bookmarks are tracked like other logical nodes, but always live on
+// the toolbar. Legacy pins remain unshared until a user approves the import.
+export function publicRoots(b: Binding): Set<string> {
+  if (b.spaces.some((space) => space.id === PUBLIC_SPACE)) return new Set()
+  return new Set(
+    b.links.filter((l) => l.node.spaceId === PUBLIC_SPACE && l.node.parentId === null).map((l) => l.native),
+  )
 }
 
 export function boardFrom(tree: NativeNode[], b: Binding): NativeNode[] {
@@ -184,7 +194,8 @@ function singleSwitch(board: NativeNode[], b: Binding, targetId: string): Plan {
   const target = b.spaces.find((s) => s.id === targetId)
   requireSafe(source && target && source !== target, '请选择其他已绑定空间。')
   requireSafe(!childrenOf(board, source.folder).length, '当前空间存放目录存在额外条目，请先核对。')
-  const movingOut = childrenOf(board, b.bar).filter((n) => !fixed(b, n))
+  const shared = publicRoots(b)
+  const movingOut = childrenOf(board, b.bar).filter((n) => !fixed(b, n) && !shared.has(n.id))
   const movingIn = childrenOf(board, target.folder)
   return {
     steps: [

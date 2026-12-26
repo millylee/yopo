@@ -3,6 +3,11 @@ import type { Space } from './library.ts'
 
 export const PUBLIC_SPACE = 'public'
 
+// 0.3 and older let users choose arbitrary space IDs, including "public".
+export function hasPublicSpace(state: { transferVersion?: number; publicConflict?: boolean }) {
+  return state.transferVersion === 1 && !state.publicConflict
+}
+
 export interface ManagerItem {
   id: string
   parentId: string | null
@@ -17,6 +22,7 @@ export interface ManagerItem {
 
 export interface ManagerState {
   kind: 'manager'
+  stamp: string
   spaces: Space[]
   items: ManagerItem[]
   active: string
@@ -37,6 +43,6 @@ export interface MovePreview {
 
 export type ManagerRequest =
   | { cmd: 'manager' }
-  | { cmd: 'planMove'; ids: string[]; destination: string }
+  | { cmd: 'planMove'; stamp: string; ids: string[]; destination: string }
   | { cmd: 'applyMove'; token: string; confirmed: true }
 export type ManagerResponse = { result: ManagerState | MovePreview } | { error: string }

@@ -3,6 +3,8 @@ import {
   type NodeRecord, type RemoteState,
 } from '@yopo/protocol'
 
+export class NativeRejection extends Error {}
+
 /** Transport is supplied by the extension. No browser globals in the shared client. */
 export function createNativeClient(send: (request: NativeRequest) => Promise<unknown>) {
   function request(message: { action: 'open' }): Promise<{ ok: true; url: string }>
@@ -12,7 +14,8 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
   async function request(message: NativeRequest): Promise<unknown> {
     const data = await send(message)
     if (!isObject(data) || data.ok !== true) {
-      throw new Error(isObject(data) && typeof data.error === 'string'
+      const Failure = isObject(data) && data.rejected === true ? NativeRejection : Error
+      throw new Failure(isObject(data) && typeof data.error === 'string'
         ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
     }
     if (message.action === 'open' && typeof data.url !== 'string') throw new Error('未返回本机导航地址。')

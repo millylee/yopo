@@ -1,3 +1,4 @@
+import { hasPublicSpace, PUBLIC_SPACE } from '@yopo/protocol'
 import type { MigrationPreview, ScopeIssue } from '@yopo/protocol'
 import type { NativeClient } from '@yopo/sdk'
 import type {
@@ -36,7 +37,7 @@ export function inspectSource(tree: NativeNode[], state: StorageState): ScopeIss
     return issue('原本地书签目录已改变。已暂停，不会自动移到账户目录。请检查原配置文件。')
   if (accountVisible) return issue('账户目录发生变化或重新出现。请核对原账户和备份，暂不写入任何目录。')
   if (!local) return issue(unavailable + ' 当前没有唯一可写的本机目录。')
-  if (state.job || state.progress || state.attachJob || state.joinJob || state.outbox?.length || state.missing?.length)
+  if (state.transferJob || state.job || state.progress || state.attachJob || state.joinJob || state.outbox?.length || state.missing?.length)
     return issue(unavailable + ' 原绑定还有未完成任务或待核对的改动。请先导出备份，恢复原来源后处理。')
   if (state.migrationJob)
     return issue('上次转到本机的操作中断，保持暂停。重新预览后可从已确认的位置继续。', true)
@@ -116,6 +117,7 @@ function stepsFor(plan: LocalPlan): Creation[] {
 const stateKeys = [
   'binding',
   'job',
+  'transferJob',
   'progress',
   'outbox',
   'missing',
@@ -188,6 +190,7 @@ export class LocalMigration {
     const local = destination(await this.api.getTree(), state)
     const remote = await this.client.state()
     const bound = new Set(old.spaces.map((s) => s.id))
+    if (hasPublicSpace(remote)) bound.add(PUBLIC_SPACE)
     const rows = new Map(remote.nodes.map((n) => [n.id, n]))
     requireSafe(
       old.spaces.every((s) => remote.spaces.some((r) => r.id === s.id)) &&

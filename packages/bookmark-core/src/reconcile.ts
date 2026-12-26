@@ -1,4 +1,5 @@
-import { childrenOf, equal, findNode, fixed, requireSafe, safeUrl, simulate } from './tree.ts'
+import { PUBLIC_SPACE, hasPublicSpace } from '@yopo/protocol'
+import { childrenOf, equal, findNode, fixed, publicRoots, requireSafe, safeUrl, simulate } from './tree.ts'
 import { partition, protectCopies, signature } from './sources.ts'
 import type {
   Binding,
@@ -29,12 +30,18 @@ function matchSeed(board: NativeNode[], b: Binding, seed: NodeRecord[]): Binding
   const linked = new Set([...b.links, ...(b.peer?.links ?? [])].map((l) => l.node.id))
   const children = new Map<string | null, NodeRecord[]>()
   for (const row of seed) {
-    if (row.spaceId !== b.active || row.deletedAt !== null) continue
+    if (
+      (row.spaceId !== b.active &&
+        (row.spaceId !== PUBLIC_SPACE || b.spaces.some((s) => s.id === PUBLIC_SPACE))) ||
+      row.deletedAt !== null
+    )
+      continue
     const values = children.get(row.parentId) ?? []
     values.push(row)
     children.set(row.parentId, values)
   }
   for (const group of children.values()) group.sort(byOrder)
+  children.get(null)?.sort((a, b) => Number(b.spaceId === PUBLIC_SPACE) - Number(a.spaceId === PUBLIC_SPACE))
   const records = new Map(seed.map((n) => [n.id, n]))
   function shape(n: NodeRecord, depth = 0): NativeNode {
     requireSafe(depth <= 128, '初始书签层级无效。')
@@ -88,7 +95,7 @@ function collectOne(
       const before = prev.get(child.id) ?? null
       requireSafe(
         !before || before.spaceId === spaceId,
-        '检测到跨空间移动，已保留原数据。请将条目移回，再分别复制和整理。',
+        '检测到跨空间移动，已保留原数据。请将条目移回，再用「管理书签」移动。',
       )
       const url = child.url ?? ''
       const after: NodeRecord = {
@@ -131,17 +138,24 @@ function collectOne(
     }
   }
 
+  const shared = publicRoots(b)
   for (const space of b.spaces) {
     if (space.id === b.active) {
       requireSafe(!childrenOf(board, space.folder).length, '当前空间的存放目录应为空，请把新条目放回书签栏。')
     }
     const top = childrenOf(board, under(b, space))
     visit(
-      top.filter((n) => !fixed(b, n)),
+      top.filter((n) => !fixed(b, n) && !shared.has(n.id)),
       space.id,
       null,
     )
   }
+  if (shared.size)
+    visit(
+      childrenOf(board, b.bar).filter((n) => shared.has(n.id)),
+      PUBLIC_SPACE,
+      null,
+    )
   const missing = [...prev.values()]
   if (missing.length) {
     requireSafe(missing.length <= 50, '超过 50 个节点缺失，已暂停此配置文件。请先恢复或重新绑定。')
@@ -212,6 +226,11 @@ function projectOne(
   const tree = structuredClone(board)
   const rows = new Map(remote.nodes.map((n) => [n.id, n]))
   const bound = new Set(b.spaces.map((s) => s.id))
+  const unified = hasPublicSpace(remote)
+  if (unified) {
+    requireSafe(!bound.has(PUBLIC_SPACE), '原来的自定义空间与公共空间 ID 冲突，已停止写入。')
+    bound.add(PUBLIC_SPACE)
+  }
   const current = new Map(b.links.map((l) => [l.node.id, l.native]))
   const steps: Step[] = [],
     links: Link[] = []
@@ -297,15 +316,28 @@ function projectOne(
     order.push({ parent, wanted })
   }
   for (const space of b.spaces) walk(space.id, null, under(b, space))
+  if (unified) walk(PUBLIC_SPACE, null, b.bar)
   requireSafe(links.length === count, '服务端目录存在循环或孤立节点。')
   for (const { native, node } of b.links) {
     const next = rows.get(node.id)
-    requireSafe(next && next.spaceId === node.spaceId, '服务端节点未找到或跨空间移动，保留本地内容。')
+    requireSafe(
+      next && (next.spaceId === node.spaceId || (unified && bound.has(next.spaceId))),
+      '服务端节点未找到或已移到未接入的空间，保留本地内容。请接入目标空间后重试。',
+    )
     if (next.deletedAt != null && (!node.parentId || rows.get(node.parentId)?.deletedAt == null))
       add({ kind: 'move', id: native, parent: b.archive })
   }
+  // Both public and active roots share one physical toolbar. Check the union
+  // first, then compare order *within* each group. Never shuffle unrelated pins.
+  const onBar = new Set(order.filter((group) => group.parent === b.bar).flatMap((group) => group.wanted))
+  const actualBar = childrenOf(tree, b.bar).filter((n) => !fixed(b, n))
+  requireSafe(
+    actualBar.length === onBar.size && actualBar.every((n) => onBar.has(n.id)),
+    '书签栏内容已改变。',
+  )
   for (const { parent, wanted } of order) {
-    const actual = childrenOf(tree, parent).filter((n) => !fixed(b, n))
+    const ids = new Set(wanted)
+    const actual = childrenOf(tree, parent).filter((n) => !fixed(b, n) && (parent !== b.bar || ids.has(n.id)))
     requireSafe(wanted.length === actual.length, '目录内容已改变。')
     if (wanted.some((id, i) => actual[i]?.id !== id)) {
       for (const id of wanted) add({ kind: 'move', id, parent })

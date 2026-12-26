@@ -1,4 +1,5 @@
 import type { NativeClient } from '@yopo/sdk'
+import { PUBLIC_SPACE, hasPublicSpace } from '@yopo/protocol'
 import type {
   AttachJob,
   BindOptions,
@@ -43,10 +44,11 @@ export async function previewSources(
     'outbox',
     'missing',
     'job',
+    'transferJob',
     'joinJob',
     'migrationJob',
   ])
-  requireSafe(!state.joinJob && !state.migrationJob, '有待恢复的任务，请先处理。')
+  requireSafe(!state.transferJob && !state.joinJob && !state.migrationJob, '有待恢复的任务，请先处理。')
   const old = state.binding
   requireSafe(
     joining
@@ -66,7 +68,9 @@ export async function previewSources(
     '无法配对同一范围的书签目录。' + details + '请在浏览器的书签管理器中检查可用目录。',
   )
   const remote = await client.state()
-  const spaces = (old?.spaces ?? remote.spaces).map(({ id, name }) => ({ id, name }))
+  const spaces = (old?.spaces ?? remote.spaces)
+    .filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE)
+    .map(({ id, name }) => ({ id, name }))
   const oldBoard = old && boardFrom(tree, old)
   const seen = oldBoard && old ? managedRoots(oldBoard, old) : []
   const sources = pairs.map(describe)
@@ -120,6 +124,7 @@ export async function startJoin(
     'binding',
     'paused',
     'job',
+    'transferJob',
     'outbox',
     'missing',
     'joinJob',
@@ -134,6 +139,7 @@ export async function startJoin(
       p.sources &&
       !state.paused &&
       !state.job &&
+      !state.transferJob &&
       !state.joinJob &&
       !state.attachJob &&
       !state.migrationJob &&

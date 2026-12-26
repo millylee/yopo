@@ -66,11 +66,12 @@ function harness(){
     switch (msg.action) {
       case 'state': {
         const {offset}=msg
-        return clone({ok:true,revision:db.revision,spaces:db.spaces,
+        return clone({ok:true,revision:db.revision,spaces:db.spaces,transferVersion:db.transferVersion,publicConflict:db.publicConflict,
           nodes:db.nodes.slice(offset,offset+2),nextOffset:offset+2<db.nodes.length?offset+2:null})
       }
       case 'apply':
         db.wire.push(msg.id)
+        if(msg.transfer && db.reject)return {ok:false,rejected:true,error:'存储目标不一致'}
         if(db.status==='committed'&&!db.applied.includes(msg.id)){
           db.applied.push(msg.id)
           for(const {after,before} of msg.changes){
@@ -939,4 +940,207 @@ test('legacy scope-less outbox retries verbatim before any projection',async()=>
   assert.deepEqual(h.db.wire.slice(-2),['old-op','old-op'])
   assert.deepEqual(h.local.outbox,[])
   assert.equal(h.db.nodes.find(n=>n.id===before.id).title,'离线飞书')
+})
+
+function upgrade(h) {
+  h.db.transferVersion=1
+  h.db.spaces.push({id:'public',name:'公共空间'})
+  return h
+}
+
+async function pins(h=upgrade(harness())){
+  const {token,spaces}=await h.bridge.preview()
+  assert.deepEqual(spaces.map(s=>s.id),['work','home'])
+  await h.bridge.bind({token,active:'work',selected:[],allowAccount:true,allowFirefox:true})
+  return h
+}
+
+async function plan(h,destination,...titles){
+  const manager=await h.bridge.manager()
+  assert(!manager.blocked,manager.blocked)
+  const ids=titles.map(title=>manager.items.find(n=>n.title===title&&n.selectable).id)
+  return h.bridge.planMove(ids,destination,manager.stamp)
+}
+
+test('upgrade keeps fixed items private; selecting in reverse never reverses the native hierarchy',async()=>{
+  const h=await pins()
+  const old=clone(h.tree)
+  const preview=await plan(h,'public','飞书','开发')
+  assert.equal(preview.fromFixed,2)
+  assert.equal(preview.folders,1)
+  assert.equal(preview.bookmarks,2)
+  assert.equal(h.db.applied.length,0)
+  assert.deepEqual(h.tree,old)
+  await assert.rejects(h.bridge.applyMove(preview.token,false),/确认/)
+  const view=await h.bridge.applyMove(preview.token,true)
+  assert.deepEqual(view.items.filter(n=>n.spaceId==='public').map(n=>n.title),['开发','GitLab','飞书'])
+  assert.deepEqual(h.local.binding.fixed,['9'])
+  assert.deepEqual(h.tree,old)
+  await assert.rejects(h.bridge.applyMove(preview.token,true),/确认/)
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.bar.children.map(n=>n.title),['固定','开发','飞书','NAS','影音'])
+  await h.bridge.switchTo('work')
+  assert.deepEqual(h.tree,old)
+  assert.equal(h.db.applied.length,1)
+  assert(!h.db.nodes.some(n=>n.title==='固定'))
+  assert.deepEqual(h.local.available.map(s=>s.id),['work','home'])
+  await assert.rejects(h.bridge.attach('public'),/无需/)
+})
+
+test('one batch preserves 750 roots and 1250 links including intentional repeated URLs',async()=>{
+  const h=upgrade(harness())
+  h.db.nodes=[]
+  h.bar.children=Array.from({length:750},(_,i)=>{
+    const url='https://example.org/'+(i%15)
+    const id='root'+i
+    const children=['a','b'].map(key=>({...link(key+i,'相同地址'),url,parentId:id}))
+    return {...(i<500?folder(id,'目录'+i,children):{...link(id,'链接'+i),url}),parentId:'1'}
+  })
+  await pins(h)
+  const before=clone(h.tree)
+  h.calls.length=0
+  const view=await h.bridge.manager()
+  const ids=view.items.filter(n=>n.selectable).map(n=>n.id)
+  const p=await h.bridge.planMove(ids.reverse(),'public',view.stamp)
+  assert.deepEqual([p.folders,p.roots,p.bookmarks],[500,750,1250])
+  await h.bridge.applyMove(p.token,true)
+  await h.boot().sync()
+  assert.deepEqual(h.calls,[])
+  assert.deepEqual(h.tree,before)
+  assert.equal(h.db.applied.length,1)
+  assert.equal(h.db.nodes.length,1750)
+  assert.equal(new Set(h.db.nodes.map(n=>n.id)).size,1750)
+  assert(h.db.nodes.every(n=>n.spaceId==='public'))
+  assert.deepEqual(h.db.nodes.filter(n=>!n.parentId).sort((a,b)=>a.sort-b.sort).map(n=>n.title),h.bar.children.map(n=>n.title))
+})
+
+test('manager blocks stale consent, protected pins and failed backups before applying any move',async()=>{
+  const h=await pins()
+  const view=await h.bridge.manager()
+  for(const title of ['固定']){
+    await assert.rejects(h.bridge.planMove([view.items.find(n=>n.title===title).id],'home',view.stamp),/可移动/)
+  }
+  const p=await plan(h,'home','开发')
+  h.lookup('4').title='改过'
+  await assert.rejects(h.bridge.planMove([view.items.find(n=>n.title==='开发').id],'home',view.stamp),/刷新/)
+  await assert.rejects(h.bridge.applyMove(p.token,true),/变化/)
+  h.lookup('4').title='GitLab'
+  h.db.revision++
+  await assert.rejects(h.bridge.applyMove(p.token,true),/变化/)
+  const q=await plan(h,'home','开发')
+  h.db.backupFailed=true
+  await assert.rejects(h.bridge.applyMove(q.token,true),/备份/)
+  h.db.backupFailed=false
+  h.db.reject=true
+  await assert.rejects(h.bridge.applyMove(q.token,true),/存储/)
+  assert(!h.local.transferJob)
+  assert.equal(h.db.applied.length,0)
+  assert.deepEqual(h.bar.children.map(n=>n.id),['9','3','5'])
+  h.local.paused=true
+  assert.match((await h.bridge.manager()).blocked,/暂停/)
+  await assert.rejects(h.bridge.planMove([view.items.find(n=>n.title==='飞书').id],'public',view.stamp),/暂停/)
+})
+
+test('selecting a nested pin leaves private siblings and the parent out of the library',async()=>{
+  const h=upgrade(harness())
+  const privateLink={...link('private','private'),parentId:'3',url:'file:///private'}
+  h.lookup('3').children.push(privateLink)
+  await pins(h)
+  const view=await h.bridge.manager()
+  assert(!view.items.find(n=>n.title==='开发').selectable)
+  const p=await plan(h,'public','GitLab')
+  await h.bridge.applyMove(p.token,true)
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.lookup('3').children,[privateLink])
+  assert.equal(h.lookup('4').parentId,h.bar.id)
+  assert.deepEqual(h.db.nodes.filter(n=>n.spaceId==='public').map(n=>n.title),['GitLab'])
+  assert(h.local.binding.fixed.includes('3'))
+  assert(!h.db.nodes.some(n=>n.title==='开发'||n.title==='private'))
+})
+
+test('lost ACK while adopting an inactive folder replays one operation and moves only the original IDs',async()=>{
+  const h=await pins()
+  const p=await plan(h,'home','开发')
+  h.calls.length=0
+  h.db.failAfterWrite=true
+  await assert.rejects(h.bridge.applyMove(p.token,true),/断连/)
+  assert.equal(h.db.applied.length,1)
+  assert.equal(h.calls.length,0)
+  assert.equal(h.local.transferJob.request.id,h.db.applied[0])
+  h.db.failAfterWrite=false
+  await h.boot().sync()
+  assert.equal(h.local.transferJob,null)
+  assert.deepEqual(h.db.wire,[h.db.applied[0],h.db.applied[0]])
+  assert.deepEqual(h.calls,['move'])
+  assert.equal(h.lookup('4').parentId,'3')
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.bar.children.map(n=>n.title),['固定','飞书','NAS','影音','开发'])
+})
+
+test('second browser reuses exact, ordered public trees on adoption or initial selection',async()=>{
+  const h=await pins()
+  const p=await plan(h,'public','开发')
+  await h.bridge.applyMove(p.token,true)
+  for(const fixed of [true,false]){
+    const peer=upgrade(harness())
+    peer.db.nodes=clone(h.db.nodes)
+    if(fixed){
+      await pins(peer)
+      const q=await plan(peer,'public','开发')
+      assert.equal(q.reused,1)
+      await peer.bridge.applyMove(q.token,true)
+    }else {
+      const {token}=await peer.bridge.preview()
+      await peer.bridge.bind({token,active:'work',selected:['3']})
+    }
+    await peer.bridge.switchTo('home')
+    assert.equal(peer.bar.children.filter(n=>n.title==='开发').length,1)
+    assert.equal(peer.local.binding.links.find(l=>l.native==='3').node.id,h.local.binding.links.find(l=>l.native==='3').node.id)
+    assert.equal(peer.db.applied.length,0)
+  }
+})
+
+test('public trees stay in the original Google store; offline transitions block new transfers',async()=>{
+  const h=upgrade(harness())
+  const account=addAccount(h)
+  await pins(h)
+  const p=await plan(h,'public','账户目录','开发')
+  await h.bridge.applyMove(p.token,true)
+  const q=await plan(h,'home','账户网页')
+  h.tree[0].children=[h.bar,h.other]
+  await assert.rejects(h.bridge.applyMove(q.token,true))
+  assert.match((await h.bridge.manager()).blocked,/账户目录/)
+  await h.bridge.switchTo('home')
+  assert.equal(h.bar.children.filter(n=>n.title==='账户目录').length,0)
+  h.tree[0].children=[account.bar,account.other,h.bar,h.other]
+  await h.bridge.sync()
+  const r=await plan(h,'home','账户网页')
+  await h.bridge.applyMove(r.token,true)
+  assert.equal(h.lookup('24').parentId,account.bar.id)
+  assert.equal(h.lookup('23').parentId,account.bar.id)
+  assert.equal(h.lookup('3').parentId,h.bar.id)
+  assert(h.db.nodes.every(n=>n.deletedAt===null))
+})
+
+test('Web transfer into a newly created space can be attached without reimporting the source',async()=>{
+  const h=upgrade(harness())
+  await h.enable()
+  h.db.spaces.push({id:'new',name:'资料库'})
+  h.db.nodes.find(n=>n.title==='飞书').spaceId='new'
+  h.db.revision++
+  await assert.rejects(h.bridge.sync(),/未接入/)
+  assert(h.local.available.some(s=>s.id==='new'))
+  await h.bridge.attach('new')
+  await h.bridge.switchTo('new')
+  assert.deepEqual(h.bar.children.map(n=>n.id),['9','5'])
+  assert.equal(h.db.applied.length,1)
+})
+
+test('Firefox separators remain private and public bookmarks stay visible on workspace changes',async()=>{
+  const h=await pins(upgrade(firefox()))
+  const p=await plan(h,'public','开发')
+  await h.bridge.applyMove(p.token,true)
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.bar.children.map(n=>n.title),['','固定','开发','飞书','NAS','影音'])
+  assert(!h.db.nodes.some(n=>n.title===''))
 })

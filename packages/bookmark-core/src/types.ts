@@ -1,4 +1,5 @@
 import type {
+  MovePreview,
   ApplyRequest,
   Binding,
   Change,
@@ -145,7 +146,25 @@ export interface AttachJob {
 // Keep the storage shape stable across background worker restarts and upgrades.
 // The job and its progress live in separate keys to avoid rewriting the snapshot
 // after every move. Both are written together when an operation is started.
+export interface TransferJob {
+  before: NativeNode[]
+  binding: Binding
+  plan: Plan
+  request: ApplyRequest
+}
+
 export interface StorageState {
+  transferVersion?: number
+  publicConflict?: boolean
+  movePreview?: {
+    summary: MovePreview
+    ids: string[]
+    before: NativeNode[]
+    binding: Binding
+    revision: number
+  } | null
+  transferBackup?: Backup
+  transferJob?: TransferJob | null
   binding?: Binding
   sourceSnapshot?: SourceSnapshot
   sourceBackup?: { binding: Binding; snapshot: SourceSnapshot }

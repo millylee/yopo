@@ -1,4 +1,6 @@
-import { createNativeClient, type NativeClient } from '@yopo/sdk'
+import { managementContext, prepareMove } from './management.ts'
+import { PUBLIC_SPACE, hasPublicSpace } from '@yopo/protocol'
+import { createNativeClient, NativeRejection, type NativeClient } from '@yopo/sdk'
 import { attachSpace, finishJoin, previewSources, startJoin } from './provision.ts'
 import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } from './sources.ts'
 import { inspectSource, LocalMigration } from './migration.ts'
@@ -21,6 +23,7 @@ import type {
   Progress,
   Scope,
   SyncOptions,
+  TransferJob,
 } from './types.ts'
 
 export class Bridge {
@@ -46,6 +49,7 @@ export class Bridge {
       'binding',
       'paused',
       'job',
+      'transferJob',
       'progress',
       'outbox',
       'migrationJob',
@@ -77,6 +81,7 @@ export class Bridge {
       'binding',
       'paused',
       'job',
+      'transferJob',
       'progress',
       'outbox',
       'joinJob',
@@ -116,9 +121,10 @@ export class Bridge {
   }
 
   async additionalSource() {
-    const { binding, job, joinJob, migrationJob, attachJob } = await this.storage.get([
+    const { binding, job, transferJob, joinJob, migrationJob, attachJob } = await this.storage.get([
       'binding',
       'job',
+      'transferJob',
       'joinJob',
       'migrationJob',
       'attachJob',
@@ -128,6 +134,7 @@ export class Bridge {
       binding.peer ||
       binding.scope === 'firefox' ||
       job ||
+      transferJob ||
       joinJob ||
       migrationJob ||
       attachJob
@@ -177,12 +184,54 @@ export class Bridge {
 
   async attach(id: string): Promise<void> {
     const { attachJob } = await this.storage.get('attachJob')
-    if (!attachJob) await this.sync()
+    if (!attachJob) {
+      // A Web move can legitimately precede this profile attaching the new
+      // destination. Provision it only if the old native baseline is intact.
+      const local = await this.storage.get([
+        'binding',
+        'job',
+        'outbox',
+        'transferJob',
+        'missing',
+        'paused',
+        'joinJob',
+        'migrationJob',
+      ])
+      const b = local.binding
+      const remote = await this.state()
+      const target = new Set(
+        remote.nodes.filter((n) => n.spaceId === id && n.deletedAt === null).map((n) => n.id),
+      )
+      if (
+        b &&
+        hasPublicSpace(remote) &&
+        b.links.concat(b.peer?.links ?? []).some((l) => target.has(l.node.id))
+      ) {
+        const issue = await this.checkSource()
+        if (issue) throw new Error(issue.message)
+        requireSafe(
+          !local.paused &&
+            !local.job &&
+            !local.outbox?.length &&
+            !local.missing?.length &&
+            !local.transferJob &&
+            !local.joinJob &&
+            !local.migrationJob,
+          '请先处理未完成的任务。',
+        )
+        const capture = collect(boardFrom(await this.api.getTree(), b), b)
+        requireSafe(
+          !('missing' in capture) && !capture.changes.length && equal(capture.binding, b),
+          '请先核对本机改动。',
+        )
+      } else await this.sync()
+    }
     const { binding } = await this.storage.get('binding')
     requireSafe(binding, '请先绑定浏览器。')
     requireSafe(!binding.accountOffline, '账户目录暂不可用，请等它恢复后接入新空间。')
-    const { spaces } = await this.state()
-    const space = spaces.find((s) => s.id === id)
+    const remote = await this.state()
+    requireSafe(!hasPublicSpace(remote) || id !== PUBLIC_SPACE, '公共空间无需单独接入。')
+    const space = remote.spaces.find((s) => s.id === id)
     requireSafe(space && !binding.spaces.some((s) => s.id === id), '空间不存在或已绑定。')
     const next = await attachSpace(this.api, this.storage, binding, space)
     await this.commitBoard(next, boardFrom(await this.api.getTree(), next))
@@ -196,6 +245,7 @@ export class Bridge {
     await this.storage.set({
       binding,
       job: null,
+      transferJob: null,
       progress: null,
       attachJob: null,
       ...(snapshot ? { sourceSnapshot: snapshot } : {}),
@@ -249,15 +299,103 @@ export class Bridge {
     const job: Job = { before, ...plan, type, at: Date.now() }
     const progress: Progress = { done: 0, created: {} }
     const backup = { before, binding: old, at: job.at }
-    await this.storage.set({ job, progress, [type + 'Backup']: backup })
+    await this.storage.set({ job, progress, transferJob: null, [type + 'Backup']: backup })
     await this.continueJob(job, progress)
+  }
+
+  private async management() {
+    const issue = await this.checkSource()
+    if (issue) throw new Error(issue.message)
+    const local = await this.storage.get([
+      'binding',
+      'paused',
+      'transferJob',
+      'job',
+      'progress',
+      'outbox',
+      'missing',
+      'attachJob',
+      'joinJob',
+      'migrationJob',
+    ])
+    const remote = await this.state()
+    return managementContext(await this.api.getTree(), local, remote)
+  }
+
+  async manager() {
+    return (await this.management()).view
+  }
+
+  async planMove(ids: string[], destination: string, stamp: string) {
+    const ctx = await this.management()
+    requireSafe(stamp === ctx.view.stamp, ctx.view.blocked ?? '管理列表已变化，请刷新后重新选择。')
+    const { summary } = prepareMove(ctx, ids, destination)
+    await this.storage.set({
+      movePreview: { summary, ids, revision: ctx.remote.revision, before: ctx.board, binding: ctx.binding },
+    })
+    return summary
+  }
+
+  async applyMove(token: string, confirmed: boolean) {
+    const { movePreview: p } = await this.storage.get('movePreview')
+    requireSafe(confirmed === true && p && p.summary.token === token, '请重新预览并确认移动。')
+    const ctx = await this.management()
+    const stale = '预览后书签或来源已变化，请重新同步和预览。'
+    requireSafe(
+      ctx.remote.revision === p.revision && equal(ctx.board, p.before) && equal(ctx.binding, p.binding),
+      stale,
+    )
+    const { job, summary } = prepareMove(ctx, p.ids, p.summary.destination)
+    requireSafe(equal({ ...summary, token }, p.summary), stale)
+    await this.backup('switch', job.binding, job.before)
+    requireSafe(equal(boardFrom(await this.api.getTree(), job.plan.binding), p.before), stale)
+    // The journal owns the stable operation ID even if the worker is killed
+    // between SQLite COMMIT and delivery of the native messaging response.
+    await this.storage.set({
+      movePreview: null,
+      transferJob: job,
+      transferBackup: { at: Date.now(), before: job.before, binding: job.binding },
+    })
+    await this.resumeTransfer(job, true)
+    await this.sync()
+    return this.manager()
+  }
+
+  private async resumeTransfer(job: TransferJob, wake: boolean) {
+    const { binding, before, request, plan } = job
+    const unchanged = async () =>
+      requireSafe(
+        equal(before, boardFrom(await this.api.getTree(), plan.binding)),
+        '移动过程中书签已变化，已保留备份和任务。请先核对并恢复移动前的书签。',
+      )
+    await unchanged()
+    if (request.changes.length) {
+      try {
+        const result = await this.native({ ...request, wake })
+        requireSafe(result.status === 'committed', '等待本机确认移动，请重新同步。')
+      } catch (error) {
+        // Only a definite rejection can discard an intent. On disconnection
+        // resubmit the very same operation before capturing any browser edits.
+        if (error instanceof NativeRejection) await this.storage.set({ transferJob: null })
+        throw error
+      }
+    } else if ((await this.state(wake)).revision !== request.revision) {
+      await this.storage.set({ transferJob: null })
+      throw new Error('公共空间已变化，请重新同步和预览。')
+    }
+    await unchanged()
+    await this.execute(before, binding, plan, 'projection')
   }
 
   async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
-    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob'])
+    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob'])
     requireSafe(!pending.joinJob && !pending.attachJob, '接入任务尚未完成，请先恢复。')
+    if (pending.transferJob) {
+      requireSafe(!pending.job, '有多个未完成的操作，请先核对备份。')
+      await this.resumeTransfer(pending.transferJob, wake)
+    }
     if (pending.job) {
       requireSafe(pending.progress, '无法读取未完成任务的进度。')
       await this.continueJob(pending.job, pending.progress)
@@ -302,6 +440,15 @@ export class Bridge {
     }
     requireSafe(index === 0, '已在本机暂存，待服务确认。')
     const remote = await this.state(wake)
+    // A Web transfer can make projection wait for a newly discovered space.
+    // The user must still be able to see and attach it from the popup.
+    await this.storage.set({
+      transferVersion: remote.transferVersion ?? 0,
+      publicConflict: !!remote.publicConflict,
+      available: remote.spaces
+        .filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE)
+        .map(({ id, name }) => ({ id, name })),
+    })
     const offlineAccount = b.accountOffline
       ? (await this.storage.get('sourceSnapshot')).sourceSnapshot?.account
       : undefined
@@ -312,7 +459,6 @@ export class Bridge {
     await this.storage.set({
       lastSync: Date.now(),
       revision: remote.revision,
-      available: remote.spaces.map(({ id, name }) => ({ id, name })),
     })
   }
 
