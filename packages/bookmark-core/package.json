@@ -1,0 +1,12 @@
+{
+  "name": "@yopo/bookmark-core",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "typescript": "~5.9.3" }
+}
