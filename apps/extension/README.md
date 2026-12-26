@@ -1,6 +1,6 @@
 # Yopo 书签空间扩展
 
-WXT + TypeScript + React，共用 `@yopo/bookmark-core`。在仓库根目录使用 Node.js 24 和 pnpm 10 执行 `pnpm install --frozen-lockfile`、`pnpm build:all`。只需要 Chrome 时可执行 `pnpm build`。
+WXT + TypeScript + React。书签操作由 `@yopo/bookmark-core` 处理，通过 `@yopo/sdk` 调用本机服务。弹窗和 Web 使用 `@yopo/ui` 及 `@yopo/protocol`。在仓库根目录使用 Node.js 24 和 pnpm 10 执行 `pnpm install --frozen-lockfile`、`pnpm build:all`。只需要 Chrome 时可执行 `pnpm build:extension`。
 
 | 目标 | 构建目录（相对本目录） | 运行范围 |
 | --- | --- | --- |

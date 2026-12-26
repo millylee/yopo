@@ -7,12 +7,15 @@ Push-Location $root
 try {
     if (-not $SkipBuild) {
         pnpm build:all
-        if ($LASTEXITCODE -ne 0) { throw 'WXT build failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Web or extension build failed.' }
         cargo build --locked --release --target-dir $TargetDir
         if ($LASTEXITCODE -ne 0) { throw 'Cargo build failed.' }
     }
     node scripts/verify-builds.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Missing or invalid extension build. Run pnpm build:all first.' }
+    $exe = Join-Path $TargetDir 'release/yopo.exe'
+    node scripts/verify-embedded.mjs $exe
+    if ($LASTEXITCODE -ne 0) { throw 'The executable is missing or embeds stale web assets.' }
     $manifest = Get-Content -Raw -Encoding UTF8 apps/extension/.output/chrome-mv3/manifest.json | ConvertFrom-Json
     $folder = "yopo-$($manifest.version)-windows-x64"
     $dist = New-Item -Path (Join-Path $root 'dist') -ItemType Directory -Force
@@ -21,7 +24,6 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($stage,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        $exe = Join-Path $TargetDir 'release/yopo.exe'
         $items = @($exe, 'docs/operations.md', 'scripts/register-host.ps1')
         # Keep the previous unpacked Chrome location. Never package the source
         # directory: it also holds pnpm links, tests, and development artifacts.

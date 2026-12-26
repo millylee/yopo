@@ -198,7 +198,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 本地服务 | Rust、Tokio、Hyper，回环地址，数据目录单实例 | `src/main.rs`、`src/server.rs` |
 | 书签树与操作日志 | rusqlite、SQLite WAL、邻接表、同一事务登记操作与脏空间 | `src/model.rs`、`src/store.rs`、`src/schema.sql` |
-| 导航前端 | 本地 HTML、CSS、JavaScript，编译时嵌入 | `apps/web/` |
+| 导航前端 | React、TypeScript、Vite，产物编译时嵌入 | `apps/web/src/` |
 | 浏览器扩展 | WXT 多目标构建、React 弹窗、类型化消息、Native Messaging 与版本长轮询 | `apps/extension/src/`、`src/native.rs` |
 | 扩展共享核心 | TypeScript 书签树、差异计算、移动计划、断点恢复、离线队列 | `packages/bookmark-core/src/` |
 | 远端存储 | 通过 reqwest 执行条件写入，WebDAV Basic 和 S3 SigV4，默认库与独立空间完整快照 | `src/remote.rs`、`src/sync.rs`、`src/sync/settings.rs` |
@@ -207,14 +207,20 @@ sequenceDiagram
 
 ### pnpm 工作区边界
 
-根目录的 `yopo-workspace` 负责统一构建、类型检查和测试。`pnpm-workspace.yaml` 匹配 `apps/extension` 与 `packages/*`，目前有两个子项目。用 `pnpm -r list --depth -1` 可核对实际成员。
+根目录的 `yopo-workspace` 负责统一构建、类型检查和测试。`pnpm-workspace.yaml` 匹配 `apps/*` 与 `packages/*`，目前有两个应用、四个共享包。用 `pnpm -r list --depth -1` 可核对实际成员。
 
 | 子项目 | 职责 | 依赖关系 |
 | --- | --- | --- |
-| `@yopo/extension` | WXT 入口、React 弹窗、浏览器适配和 Native Messaging | 通过 `workspace:*` 引用书签核心 |
-| `@yopo/bookmark-core` | 书签算法、离线队列和恢复状态机 | 通过接口接收浏览器能力，可以脱离 WXT 和浏览器运行测试 |
+| `@yopo/web` | 导航、收藏管理、空间设置、历史和同步界面 | ui、sdk、protocol |
+| `@yopo/extension` | WXT 入口、React 弹窗、浏览器适配和原生传输 | ui、protocol、bookmark-core |
+| `@yopo/bookmark-core` | 书签算法、离线队列和恢复状态机 | sdk、protocol。浏览器 API 由扩展注入 |
+| `@yopo/sdk` | 同源 HTTP 客户端、原生消息回执与分页读取 | protocol |
+| `@yopo/protocol` | 节点、空间、同步配置、Web 命令、扩展消息与响应校验 | 无框架依赖 |
+| `@yopo/ui` | 主题横标、按钮、图标 | React，由应用传入主题、资源路径和样式 |
 
-`apps/web` 由 Rust 编译时直接嵌入，没有 Node.js 包或构建步骤。它使用本机 HTTP 接口，扩展后台使用 Native Messaging。弹窗与后台的消息类型在 `apps/extension/src/protocol.ts`，原生消息和书签类型在 `packages/bookmark-core/src/types.ts`。早期规划中的 `ui`、`sdk`、`protocol` 尚未独立成包。后续若导航页和新标签页共用组件或客户端，可按实际共用的接口提取。
+应用之间不互相导入。Web 通过 SDK 访问 `/api/state` 和 `/api/command`。扩展通过书签核心使用 SDK，仍由浏览器适配层负责 Native Messaging 的传输、通知端口及本地持久化。SDK 不主动重放写请求，离线队列继续使用原操作 ID。
+
+Vite 构建先写入 `apps/web/.output/`。校验通过后，`scripts/stage-web.mjs` 将页面更新至 `apps/web/index.html`、`app.js`、`styles.css`。Rust 沿用现有的 `include_str!` 和 CSP。生产环境运行时不需要 Node.js、外部 CDN 或额外端口。
 
 ### 浏览器和 Manifest 适配
 

@@ -15,7 +15,7 @@ Yopo 是一个本地优先的多空间书签管理和网址导航工具。安装
 
 ## 本地运行
 
-从源码构建需要 Rust stable、MSVC C++ 构建工具和 Windows SDK。仅运行导航页和 Daemon 可以跳过 Node.js。扩展推荐 Node.js 24、pnpm 10。
+从源码构建需要 Rust stable、MSVC C++ 构建工具和 Windows SDK。已提交可供 Rust 直接嵌入的页面文件，仅编译 Daemon 可以跳过 Node.js。前端开发推荐 Node.js 24、pnpm 10。
 
 ```powershell
 cargo build --release --locked
@@ -24,6 +24,22 @@ cargo build --release --locked
 
 也可以直接双击已构建的 `yopo.exe`。默认入口为 [本地导航页](http://127.0.0.1:17321/)。使用 `serve` 前台运行，`status` 查看地址，`stop` 主动退出。初始空间为工作和家庭。未配置存储时，所有内容保存在本机。
 
+## 前端工作区
+
+`apps/web` 是 React + TypeScript + Vite 导航页，`apps/extension` 是 WXT 扩展。二者复用 `packages/ui`、`packages/sdk` 和 `packages/protocol`。扩展还使用 `packages/bookmark-core` 实现原生书签切换和恢复。
+
+在项目根目录执行 `pnpm install --frozen-lockfile`。本地开发先启动 Daemon，再运行 `pnpm dev:web` 打开 http://127.0.0.1:5173/ 。开发服务器仅代理本机的状态、命令和品牌资源，默认连接 17321 端口。**开发页上的写操作会修改所连接的数据库**。隔离开发请参阅 [Web 使用说明](apps/web/README.md)。
+
+| 命令 | 范围 |
+| --- | --- |
+| `pnpm build:web` | 构建导航页并更新三个 Rust 嵌入文件 |
+| `pnpm check:web` | 重新构建并检查已提交的嵌入文件是否同步，不覆盖它们 |
+| `pnpm build:extension` | 仅构建并更新稳定路径下的 Chrome MV3 扩展 |
+| `pnpm build` | 导航页和 Chrome MV3 |
+| `pnpm build:all` | 导航页、四种扩展及其构建校验 |
+
+修改 Web 后，先运行 `pnpm build:web` 再编译 Rust，使新的可执行文件内嵌最新页面。已启动的服务继续使用其编译时的版本。
+
 ## 浏览器扩展
 
 ```powershell
@@ -31,7 +47,7 @@ pnpm install --frozen-lockfile
 pnpm build:all
 ```
 
-日常只开发 Chrome 时运行 `pnpm build`。两个命令都会将正式 Chrome MV3 产物更新到 `apps/extension`。完整 Windows 分发包可用 `.\scripts\package.ps1` 生成。
+完整 Windows 分发包可用 `.\scripts\package.ps1` 生成。脚本会检查可执行文件中嵌入的 HTML、JS 和 CSS 与当前版本是否一致。
 
 1. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，打开 `apps/extension`，复制显示的扩展 ID。
 2. 在项目根目录运行下方命令。将占位内容替换成实际的 32 位 ID。Edge 改用 `-Browser Edge`。脚本只为当前系统用户和指定扩展注册 Native Host。加 `-WhatIf` 仅预览，加 `-Unregister` 注销。
@@ -59,7 +75,9 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 pnpm typecheck
 pnpm test
+pnpm check:web
 pnpm test:daemon
+uv run tests/web_smoke.py
 ```
 
 集成测试需要 Node.js 22+，默认运行 debug 构建。可选的隔离 Chromium 联调用 `uv run apps/extension/tests/chromium_smoke.py`，可通过 `YOPO_TEST_CHROMIUM` 指定测试浏览器。测试使用全新配置文件和独立数据库，替代系统的宿主查找路径，无需注册。
