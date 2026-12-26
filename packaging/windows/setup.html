@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>接入浏览器 · Yopo</title>
+  <link rel="icon" href="apps/extension/icons/32.png">
+  <style>
+    :root { --ink:#261e40; --quiet:#655e7c; --brand:#6336d6; --tint:#eee8ff; --paper:#fff; --canvas:#f6f5fb; --line:#e5e1f1; }
+    @media(prefers-color-scheme:dark) {
+      :root { --ink:#f5f2ff; --quiet:#c0b9d6; --brand:#c9b6ff; --tint:#3a2d57; --paper:#272435; --canvas:#1c1926; --line:#413954; }
+    }
+    * {box-sizing:border-box}
+    body {margin:0;background:var(--canvas);color:var(--ink);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+    main {width:min(700px,92%);margin:36px auto 26px}
+    header,nav,.copy {display:flex;align-items:center;gap:8px}
+    header {justify-content:space-between;margin:0 4px 25px;color:var(--quiet);font-size:13px}
+    header img {display:block}
+    article {background:var(--paper);border-radius:20px;padding:clamp(18px,5vw,36px);border:1px solid var(--line)}
+    h1,h2,p {margin:0}
+    h1 {font-size:26px;line-height:1.35}
+    h2 {font-size:16px;margin:18px 0 4px}
+    p {color:var(--quiet)}
+    h1+p {margin-top:7px}
+    nav {margin:24px 0 20px;padding-bottom:17px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+    button {display:inline-flex;color:var(--brand);background:transparent;border:1px solid var(--line);border-radius:9px;padding:7px 14px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600;line-height:1.5}
+    button[aria-pressed=true] {background:var(--tint);border-color:var(--brand)}
+    button:hover {border-color:var(--brand)}
+    .copy {border-radius:10px;background:var(--canvas);padding:6px 6px 6px 13px;margin-top:10px}
+    .copy button {flex:none;background:var(--paper);font-size:13px}
+    code {font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;user-select:all;flex:1;min-width:0}
+    aside {margin-top:20px;color:var(--quiet);padding:14px 16px;background:var(--tint);font-size:14px;border-radius:12px}
+    aside b {color:var(--ink)}
+    footer {text-align:center;color:var(--quiet);font-size:13px;margin:16px auto}
+    #feedback {min-height:22px;color:var(--brand);font-size:13px}
+    @media(max-width:440px){main{margin-top:20px}button{padding:7px 10px}nav{gap:5px}h1{font-size:22px}code{font-size:13px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <picture><source media="(prefers-color-scheme:dark)" srcset="apps/extension/icons/yopo-dark.svg">
+        <img src="apps/extension/icons/yopo.svg" alt="Yopo" width="112" height="31"></picture>
+      <span>Windows 内测版 · {{VERSION}}</span>
+    </header>
+    <article>
+      <h1>把 Yopo 接入浏览器</h1>
+      <p>选择你在安装时勾选的浏览器。没勾选也没关系，重新运行安装程序即可补选。</p>
+      <nav aria-label="浏览器">
+        <button data-browser="chrome" aria-pressed="true">Chrome</button>
+        <button data-browser="edge" aria-pressed="false">Edge</button>
+        <button data-browser="firefox" aria-pressed="false">Firefox</button>
+      </nav>
+      <h2>1　打开扩展管理页</h2>
+      <p id="open">将下方地址粘贴到浏览器地址栏，按回车，再开启「开发者模式」。</p>
+      <div class="copy"><code id="url">chrome://extensions/</code><button data-copy="url">复制地址</button></div>
+      <h2 id="install">2　加载扩展目录</h2>
+      <p id="load">点击「加载已解压的扩展程序」，将下方路径粘贴到文件夹选择框中，选择整个目录。</p>
+      <div class="copy"><code id="path"></code><button data-copy="path">复制路径</button></div>
+      <div id="feedback" role="status"></div>
+      <h2 style="margin-top:0">3　检测连接，预览书签</h2>
+      <p>点击扩展列表中的 Yopo 小章鱼，选择「检测连接」。确认已连接本机程序后，先导出浏览器书签备份，再点「连接服务并预览」。只有勾选并确认的原有书签才会交给 Yopo 管理。</p>
+      <aside><b id="notice"></b><br>已有开发版或便携版时，请沿用原来的扩展目录和注册。不要同时让两个扩展管理同一份书签。只想使用导航页，可以从 Windows 开始菜单打开 Yopo。</aside>
+    </article>
+    <footer>同一台电脑只需配置一次坚果云。不同浏览器可以各自选择工作或家庭空间。</footer>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id)
+    const base = decodeURIComponent(new URL('.', location.href).pathname).replace(/^\/([a-z]:)/i,'$1').replaceAll('/','\\')
+    const tabs = document.querySelectorAll('[data-browser]')
+    function show(browser) {
+      const firefox = browser === 'firefox'
+      for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.browser === browser))
+      $('url').textContent = firefox ? 'about:debugging#/runtime/this-firefox' : browser + '://extensions/'
+      $('open').textContent = firefox ? '将下方地址粘贴到 Firefox 地址栏，按回车。' :
+        '将下方地址粘贴到浏览器地址栏，按回车，再开启「开发者模式」。'
+      $('install').textContent = firefox ? '2　临时载入附加组件' : '2　加载扩展目录'
+      $('load').textContent = firefox ? '点击「临时载入附加组件」，在文件名处粘贴下方路径并打开。' :
+        '点击「加载已解压的扩展程序」，将下方路径粘贴到文件夹选择框中，选择整个目录。'
+      $('path').textContent = base + (firefox ? 'apps\\firefox-mv3\\manifest.json' : 'apps\\extension')
+      $('notice').textContent = firefox ? 'Firefox 仅供临时测试。退出后临时扩展将被移除，请使用独立测试配置。' :
+        '内测扩展 ID 为 {{CHROMIUM_ID}}。'
+      $('feedback').textContent = ''
+    }
+    for (const tab of tabs) tab.onclick = () => show(tab.dataset.browser)
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.onclick = async () => {
+        const node = $(button.dataset.copy)
+        try {
+          await navigator.clipboard.writeText(node.textContent)
+          $('feedback').textContent = '已复制'
+        } catch {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const selection = getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          $('feedback').textContent = '已选中，请按 Ctrl+C 复制。'
+        }
+      }
+    }
+    show(/Firefox\//.test(navigator.userAgent) ? 'firefox' : /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome')
+  </script>
+</body>
+</html>
