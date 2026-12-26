@@ -130,6 +130,40 @@ kbd { padding: 0 7px; font-size: 13px; line-height: 20px; border-radius: 5px }
 .group + .group { margin-top: 32px }
 .group .row { margin-bottom: 8px }
 .section-link { font-size: 15px; font-weight: 600; max-width: 100%; justify-content: start }
+.section-link small { flex: none; font-size: 12px; font-weight: 400 }
+.public-group .section-link, .public-empty .link { color: var(--accent) }
+.public-note, .public-empty {
+  margin-bottom: 22px; padding: 12px 15px; background: var(--surface);
+  color: var(--muted); border-radius: 12px; font-size: 13px;
+}
+.public-empty { flex-wrap: wrap; gap: 8px }
+.group + .public-empty { margin-top: 24px }
+.public-empty .link { min-height: 26px }
+.public-empty .ellipsis { min-width: 0 }
+.batch-hint { margin: -10px 0 12px }
+.batch-tools {
+  position: sticky; z-index: 2; top: 0; flex-wrap: wrap;
+  background: var(--bg); padding: 12px 0; border-bottom: 1px solid var(--line);
+}
+.batch-tools .link { color: var(--accent); padding: 6px }
+.batch-count { font-size: 13px; font-variant-numeric: tabular-nums }
+.batch-list h3 { padding: 24px 8px 8px }
+.batch-list h3 button { color: var(--accent); flex: none; font-size: 13px; padding: 5px }
+.batch-item {
+  display: flex; align-items: center; gap: 12px; padding: 11px 13px;
+  border-radius: 10px; cursor: pointer; margin-top: 3px;
+}
+.batch-item:hover { background: var(--surface) }
+.batch-item.checked { background: var(--selected) }
+.batch-item.inherited { background: color-mix(in srgb, var(--selected) 50%, var(--bg)); cursor: default }
+.batch-item input { flex: none; accent-color: var(--button); width: 17px; height: 17px; margin: 0; cursor: inherit }
+.batch-kind { color: var(--accent) }
+.batch-title { display: grid; gap: 14px; grid-template-columns: 2fr 3fr; min-width: 0; flex: 1; align-items: center }
+.batch-title strong { font-weight: 550 }
+.batch-item > small { font-size: 12px }
+.move-error { color: var(--alert) }
+.move-summary { background: var(--surface); padding: 15px; border-radius: 12px; display: grid; gap: 6px }
+.move-summary ul { padding-inline-start: 18px; max-height: min(23vh, 170px); overflow: auto; margin: 4px 0 0 }
 .cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(248px,100%),1fr)); gap: 14px }
 .card {
   position: relative; display: flex; align-items: center; min-width: 0;
@@ -247,6 +281,15 @@ details[open] summary { margin-bottom: 10px }
   #add { min-height: 38px; padding: 7px 10px }
   .page { padding-top: 20px }
   .heading { margin-bottom: 15px }
+  .heading .count { max-width: 100%; overflow-wrap: anywhere }
+  .batch-hint { margin-top: 0 }
+  .batch-tools { padding-block: 8px; gap: 7px }
+  .batch-tools .inline { width: 100%; gap: 6px }
+  .batch-tools .inline + .inline { justify-content: space-between }
+  .batch-tools button { min-height: 38px; padding-inline: 9px; font-size: 13px }
+  .batch-title { grid-template-columns: 1fr; gap: 1px }
+  .batch-item { padding: 9px 7px; gap: 8px }
+  .batch-title small { font-size: 12px }
   .list .detail { display: block }
   .empty { padding-top: 34px }
   .card .main { padding-block: 12px }

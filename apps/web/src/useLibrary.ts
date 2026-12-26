@@ -11,6 +11,8 @@ export function messageOf(error: unknown) {
 
 function unchanged(previous: WebState | null, incoming: WebState) {
   return previous?.revision === incoming.revision &&
+    previous.publicConflict === incoming.publicConflict && previous.transferVersion === incoming.transferVersion &&
+    JSON.stringify(previous.spaces) === JSON.stringify(incoming.spaces) &&
     JSON.stringify(previous.defaultSync) === JSON.stringify(incoming.defaultSync) &&
     JSON.stringify(previous.sync) === JSON.stringify(incoming.sync) &&
     JSON.stringify(previous.snapshots) === JSON.stringify(incoming.snapshots)

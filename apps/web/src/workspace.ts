@@ -7,6 +7,7 @@ export type Editor =
   | { kind: 'space'; before?: Space }
   | { kind: 'node'; type: NodeRecord['type']; before?: NodeRecord; spaceId: string; parentId: string | null }
   | { kind: 'storage'; space?: Space }
+  | { kind: 'transfer'; ids: string[] }
   | { kind: 'confirm'; title: string; message: string; submit: string; command: WebCommand; success: string }
 
 export type Menu = { node: NodeRecord; anchor: HTMLButtonElement }

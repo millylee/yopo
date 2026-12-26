@@ -61,7 +61,7 @@ function App() {
     setEditor(next)
   }
 
-  const defaultSpace = route.space?.id ?? data.spaces[0]?.id
+  const defaultSpace = route.space?.id ?? index.personal[0]?.id ?? index.publicSpace?.id
   const currentParent = route.folder?.id ?? null
   function add(type: NodeRecord['type'], destination?: string) {
     const spaceId = destination || defaultSpace
@@ -80,7 +80,7 @@ function App() {
         <div className="page">
           {banner}
           <div id="view" aria-live="polite" className={nav.layout}>
-            {page === 'sync' ? <Storage /> : page === 'history' ? <History /> : <Bookmarks />}
+            {page === 'sync' ? <Storage /> : page === 'history' ? <History /> : <Bookmarks key={nav.hash} />}
           </div>
         </div>
       </main>

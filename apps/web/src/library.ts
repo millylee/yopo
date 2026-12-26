@@ -31,9 +31,13 @@ function append<T>(map: Map<string | null, T[]>, id: string | null, item: T) {
 }
 
 // Look up nodes by ID only. Equal URLs and identically named folders remain distinct.
-export function buildIndex({ spaces, nodes, sync, defaultSync }: WebState) {
+export function buildIndex({ spaces, nodes, sync, defaultSync, publicConflict, transferVersion }: WebState) {
   const byId = new Map(nodes.map(n => [n.id, n]))
   const bySpace = new Map(spaces.map(s => [s.id, s]))
+  // An older daemon may already have an unrelated user-created "public" ID.
+  const publicSpace = !publicConflict && transferVersion === 1 ? bySpace.get('public') : undefined
+  const personal = spaces.filter(s => s !== publicSpace)
+  const canTransfer = Boolean(publicSpace && personal.length)
   const byParent = new Map<string | null, NodeRecord[]>()
   const tree = new Map<string, Map<string | null, NodeRecord[]>>()
   const counts = new Map<string, number>()
@@ -115,10 +119,39 @@ export function buildIndex({ spaces, nodes, sync, defaultSync }: WebState) {
     return configs.get(spaceId) ?? { ...defaultSync, spaceId, mode: 'inherit', conflict: false }
   }
   const inherited = spaces.filter(s => config(s.id).mode === 'inherit')
-  return { bySpace, byId, count, counts, trash, branch, parents, subtree, folders, config, inherited }
+  return {
+    bySpace, byId, count, counts, trash, branch, parents, subtree, folders, config, inherited,
+    publicSpace, personal, canTransfer,
+  }
 }
 
 export type Index = ReturnType<typeof buildIndex>
+
+export type Group = { space?: Space; rows: NodeRecord[] }
+
+// Only top-level browsing composes the public section with an ordinary space.
+// Tree traversal, ownership, counts, search and bulk operations stay scoped.
+export function visibleGroups(index: Index, route: Route, search: string): Group[] {
+  if (search) {
+    const rows = Array.from(index.byId.values()).filter(node =>
+      node.deletedAt == null && (!route.space || node.spaceId === route.space.id) &&
+      matchesSearch(node, search))
+    return [{ rows }]
+  }
+  if (route.page === 'trash') return [{ rows: index.trash }]
+  const { publicSpace, personal, branch } = index
+  const { space, folder } = route
+  if (space && (folder || !publicSpace || space.id === publicSpace.id)) {
+    return [{ rows: branch(space.id, folder?.id) }]
+  }
+  const groups = (space ? [space] : personal).map(s => ({ space: s, rows: branch(s.id) }))
+  if (publicSpace) groups.unshift({ space: publicSpace, rows: branch(publicSpace.id) })
+  return groups
+}
+
+export function matchesSearch(node: NodeRecord, search: string) {
+  return (node.title + ' ' + node.url).toLowerCase().includes(search)
+}
 
 export function parseRoute(hash: string, index: Index): Route {
   const [page, sid, fid] = hash.slice(1).split('/')

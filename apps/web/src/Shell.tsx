@@ -45,11 +45,13 @@ export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
         </div>
         <nav id="spaces" aria-label="书签空间">
           <NavItem page="all" label="全部收藏" glyph="all" count={index.count} />
+          {index.publicSpace && <NavItem page="space" id={index.publicSpace.id}
+            label={index.publicSpace.name} glyph="bookmark" count={index.counts.get(index.publicSpace.id) ?? 0} />}
           <div className="navcap row">
             我的空间
             <Tool action="new-space" label="新建空间" icon="plus" onClick={() => edit({ kind: 'space' })} />
           </div>
-          {data.spaces.map(s => <NavItem key={s.id} page="space" label={s.name} glyph={spaceIcon(s.id)}
+          {index.personal.map(s => <NavItem key={s.id} page="space" label={s.name} glyph={spaceIcon(s.id)}
             id={s.id} count={index.counts.get(s.id) ?? 0} />)}
         </nav>
         <footer id="tools">

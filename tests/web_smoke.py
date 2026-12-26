@@ -268,6 +268,30 @@ def history(ui, inner):
     expect(ui.titles).to_have_text(["Beta"])
 
 
+def public_transfer(ui, sid):
+    ui.nav("资料库")
+    before = ui.state()
+    rows = [n for n in before["nodes"] if n["spaceId"] == sid and n["deletedAt"] is None]
+    assert {n["title"] for n in rows} == {"工具", "开发", "Beta", "Alpha updated"}
+    for to, title in [("public", "公共空间"), (sid, "资料库")]:
+        ui.page.locator("[data-act=bulk]").click()
+        ui.page.locator("[data-act=select-all]").click()
+        ui.page.locator("[data-act=bulk-move]").click()
+        ui.page.locator("#move-target").select_option(to)
+        expect(ui.dialog).to_contain_text("2 个书签 · 2 个文件夹")
+        ui.save()
+        expect(ui.heading).to_have_text(title)
+        after = ui.state()
+        moved = {n["id"]: n for n in after["nodes"] if n["deletedAt"] is None}
+        for row in rows:
+            item = moved[row["id"]]
+            assert item["spaceId"] == to and row["parentId"] == item["parentId"]
+            assert item["url"] == row["url"] and item["title"] == row["title"]
+        expected = sorted((n for n in rows if n["parentId"] is None), key=lambda n: n["sort"])
+        assert sorted((n["id"] for n in expected), key=lambda i: moved[i]["sort"]) == [n["id"] for n in expected]
+        assert len(after["nodes"]) == len(before["nodes"])
+
+
 def narrow_layout(ui):
     ui.page.set_viewport_size({"width": 375, "height": 812})
     ui.nav("家庭")
@@ -312,7 +336,8 @@ def settings(ui, sid, endpoint, files):
     expect(button(ui.view, "更改默认存储")).to_be_visible()
     wait_until(lambda: ui.state()["defaultSync"]["lastSync"], "Default WebDAV sync did not finish")
     library = json.loads(files["/dav/yopo-library.json"][1])
-    assert set(library["spaces"]) == {"work"}
+    assert library["schema"] == 2 and library["spaces"]["public"]["builtin"] is True
+    assert set(library["spaces"]) == {"work", "public"}
     assert secret not in json.dumps(ui.state()) and secret not in ui.page.content()
     button(ui.view, "更改默认存储").click()
     expect(ui.field("password")).to_have_value("")
@@ -328,6 +353,7 @@ def exercise(work):
                 ui = Web(ctx.new_page(), origin)
                 sid, inner = tree_and_navigation(ui)
                 history(ui, inner)
+                public_transfer(ui, sid)
                 narrow_layout(ui)
                 settings(ui, sid, endpoint, files)
                 before = ui.state()

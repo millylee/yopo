@@ -59,11 +59,12 @@ interface DialogProps {
   title: string
   save: string
   destructive?: boolean
+  disabled?: boolean
   children: ReactNode
   prepare(fields: FormData): Submission
 }
 
-export function Dialog({ title, save, destructive = false, prepare, children }: DialogProps) {
+export function Dialog({ title, save, destructive = false, disabled = false, prepare, children }: DialogProps) {
   const { busy, closeEditor, submit } = useWorkspace()
   const ref = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState('')
@@ -77,7 +78,7 @@ export function Dialog({ title, save, destructive = false, prepare, children }: 
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (busy) return
+    if (busy || disabled) return
     setError('')
     try {
       const { command, success, after } = prepare(new FormData(e.currentTarget))
@@ -105,7 +106,7 @@ export function Dialog({ title, save, destructive = false, prepare, children }: 
         <div id="error" role="alert" hidden={!error}>{error}</div>
         <div className="actions">
           <Button data-act="cancel" disabled={busy} onClick={cancel}>取消</Button>
-          <Button type="submit" id="save" disabled={busy}
+          <Button type="submit" id="save" disabled={busy || disabled}
             className={destructive ? 'primary destructive' : 'primary'}>{busy ? '处理中…' : save}</Button>
         </div>
       </form>

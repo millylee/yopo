@@ -1,8 +1,9 @@
-import { Fragment, useLayoutEffect, useMemo, useRef } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icon } from '@yopo/ui'
-import type { NodeRecord, Space } from '@yopo/protocol'
+import type { NodeRecord } from '@yopo/protocol'
 import { Empty, Heading, More, Tool } from './common'
-import { apply, formatTime, reorder, safeURL, spaceIcon, type Index, type Route } from './library'
+import { apply, formatTime, reorder, safeURL, spaceIcon, visibleGroups, type Group } from './library'
+import { BatchBookmarks } from './Transfer'
 import { useWorkspace, type Menu } from './workspace'
 
 function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: boolean }) {
@@ -108,6 +109,10 @@ export function BookmarkMenu({ menu }: { menu: Menu }) {
       <Button data-act="edit" data-id={node.id} onClick={() => edit({
         kind: 'node', type: node.type, before: node, spaceId: node.spaceId, parentId: node.parentId,
       })}><Icon name="edit" />编辑与移动</Button>
+      {index.canTransfer &&
+        <Button data-act="move-to-space" data-id={node.id} onClick={() => edit({ kind: 'transfer', ids: [node.id] })}>
+          <Icon name="space" />移动到其他空间
+        </Button>}
       {node.type === 'bookmark' &&
         <Button data-act="copy-url" data-id={node.id} onClick={() => copy(node.url)}>
           <Icon name="copy" />复制网址
@@ -154,20 +159,6 @@ function NoBookmarks() {
   )
 }
 
-type Group = { space?: Space; rows: NodeRecord[] }
-
-function visibleGroups(index: Index, route: Route, search: string): Group[] {
-  if (search) {
-    const rows = Array.from(index.byId.values()).filter(node =>
-      node.deletedAt == null && (!route.space || node.spaceId === route.space.id) &&
-      (node.title + ' ' + node.url).toLowerCase().includes(search))
-    return [{ rows }]
-  }
-  if (route.page === 'trash') return [{ rows: index.trash }]
-  if (route.space) return [{ rows: index.branch(route.space.id, route.folder?.id) }]
-  return Array.from(index.bySpace.values(), space => ({ space, rows: index.branch(space.id) }))
-}
-
 function paginate(groups: Group[], limit: number): Group[] {
   const page: Group[] = []
   let left = limit
@@ -182,7 +173,8 @@ function paginate(groups: Group[], limit: number): Group[] {
 }
 
 export function Bookmarks() {
-  const { index, route, query, limit, layout, setLayout, setQuery, visit, edit, add } = useWorkspace()
+  const { data, index, route, query, limit, layout, setLayout, setQuery, visit, edit, add } = useWorkspace()
+  const [managing, setManaging] = useState(false)
   const { space, folder } = route
   const search = query.trim().toLowerCase()
   const trash = !search && route.page === 'trash'
@@ -191,6 +183,10 @@ export function Bookmarks() {
   const total = groups.reduce((n, group) => n + group.rows.length, 0)
   const count = search || trash || folder ? total + ' 项' :
     (space ? index.counts.get(space.id) ?? 0 : index.count) + ' 个书签'
+  const isPublic = !!space && space.id === index.publicSpace?.id
+  const publicSection = !search && !trash && !folder && !isPublic && index.publicSpace
+  const ownItems = space ? index.branch(space.id, folder?.id).length : total
+  if (managing && index.canTransfer) return <BatchBookmarks cancel={() => setManaging(false)} />
   return (
     <>
       {folder && space && !search && (
@@ -210,11 +206,13 @@ export function Bookmarks() {
           <Button data-act="clear" onClick={() => setQuery('')}><Icon name="close" />清空搜索</Button>
         ) : !trash && (
           <>
-            {space && !folder && <Tool action="rename" target={space.id} label="重命名空间" icon="edit"
+            {space && !folder && !isPublic && <Tool action="rename" target={space.id} label="重命名空间" icon="edit"
               onClick={() => edit({ kind: 'space', before: space })} />}
             <Button data-act="new-folder" onClick={() => add('folder')}><Icon name="mkdir" />新建文件夹</Button>
           </>
         )}
+        {!trash && ownItems > 0 && index.canTransfer &&
+          <Button data-act="bulk" onClick={() => setManaging(true)}><Icon name="list" />批量管理</Button>}
         {total > 0 && <div className="layout">
           {(['grid', 'list'] as const).map(mode => (
             <Tool key={mode} action="layout" icon={mode} target={mode}
@@ -223,14 +221,35 @@ export function Bookmarks() {
           ))}
         </div>}
       </Heading>
+      {data.publicConflict && !folder && !trash && !search && (
+        <p className="public-note">已有自建空间使用了公共空间的 ID，已保留原有分类。请先核对空间，暂时无法跨空间移动。</p>
+      )}
+      {isPublic && !folder && !search && (
+        <p className="public-note">
+          公共收藏会显示在每个空间首页。仅固定在当前浏览器的书签，请在扩展中管理。
+        </p>
+      )}
+      {publicSection && space && !index.branch(publicSection.id).length && (
+        <div className="public-empty row">
+          <Button data-act="space" data-id={publicSection.id} className="link"
+            onClick={() => visit('space', publicSection.id)}>
+            <Icon name="bookmark" />{publicSection.name}<Icon name="arrow" />
+          </Button>
+          <Button className="link" data-act="add" data-id={publicSection.id}
+            onClick={() => add('bookmark', publicSection.id)}><Icon name="plus" />添加公共书签</Button>
+        </div>
+      )}
       {!total && <NoBookmarks />}
       {paginate(groups, limit).map(group => (
-        <section key={group.space?.id ?? 'items'} className="group">
+        <section key={group.space?.id ?? 'items'} data-space={group.space?.id}
+          className={group.space && group.space === index.publicSpace ? 'group public-group' : 'group'}>
           {group.space && (
             <div className="row">
               <Button className="section-link link" data-act="space" data-id={group.space.id}
                 onClick={() => visit('space', group.space?.id)}>
-                <Icon name={spaceIcon(group.space.id)} /><span className="ellipsis">{group.space.name}</span><Icon name="arrow" />
+                <Icon name={group.space.id === index.publicSpace?.id ? 'bookmark' : spaceIcon(group.space.id)} />
+                <span className="ellipsis">{group.space.name}</span><Icon name="arrow" />
+                {group.space.id === index.publicSpace?.id && <small>各空间可见</small>}
               </Button>
               <Tool action="add" icon="plus" target={group.space.id} label={'添加到 ' + group.space.name}
                 onClick={() => add('bookmark', group.space?.id)} />
@@ -241,6 +260,11 @@ export function Bookmarks() {
           </div>
         </section>
       ))}
+      {publicSection && space && total > 0 && ownItems === 0 &&
+        <div className="public-empty row">
+          <span className="ellipsis">{space.name} 还没有专属收藏</span>
+          <Button className="link" onClick={() => add('bookmark')}><Icon name="plus" />添加书签</Button>
+        </div>}
       <More total={total} />
     </>
   )

@@ -3,6 +3,7 @@ import type { NodeRecord, Space, WebCommand } from '@yopo/protocol'
 import { Dialog, field } from './common'
 import { apply, bookmarkURL } from './library'
 import { StorageEditor } from './Storage'
+import { TransferEditor } from './Transfer'
 import { useWorkspace, type Editor } from './workspace'
 
 function SpaceEditor({ before }: { before?: Space }) {
@@ -15,6 +16,8 @@ function SpaceEditor({ before }: { before?: Space }) {
     const custom = field(form, 'spaceId')
     const id = custom || generatedId
     if (!name) throw new Error('请输入空间名称。')
+    if (index.publicSpace && (id === index.publicSpace.id || name === index.publicSpace.name))
+      throw new Error('公共空间是内置空间，请使用其他名称和 ID。')
     if (!before && index.bySpace.has(id)) throw new Error('此 ID 已存在，请在同步设置中选择对应空间。')
     const command: WebCommand = { action: 'space', space: { id, name } }
     // A space recovered by ID must not join a different shared library on creation.
@@ -110,6 +113,7 @@ export function Editors({ editor }: { editor: Editor }) {
     case 'space': return <SpaceEditor before={editor.before} />
     case 'node': return <NodeEditor editor={editor} />
     case 'storage': return <StorageEditor space={editor.space} />
+    case 'transfer': return <TransferEditor ids={editor.ids} />
     case 'confirm': return (
       <Dialog title={editor.title} save={editor.submit} destructive
         prepare={() => ({ command: editor.command, success: editor.success })}>
