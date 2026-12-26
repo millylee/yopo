@@ -106,7 +106,12 @@ def exercise(work):
                   chrome.runtime.onMessage.addListener((message,sender,answer)=>{
                     if (!message.testNativeFrame) return false
                     window.sendNativeFrame(message.testNativeFrame).then(reply=>{
-                      if(reply.status==='queued') window.inboxAccepted=true
+                      // A switch can also trigger trailing bookmark events. Wait for
+                      // the exact offline edit, not an earlier queued operation.
+                      if (reply.status==='queued' && message.testNativeFrame.changes?.some(
+                          c=>c.after.title==='News' && c.after.spaceId==='home')) {
+                        window.inboxAccepted=message.testNativeFrame.id
+                      }
                       answer(reply)
                     })
                     return true
@@ -153,7 +158,7 @@ def exercise(work):
                 }""")
                 page.wait_for_function("""async () => {
                     const s=await chrome.storage.local.get(['problem','outbox'])
-                    return Boolean(window.inboxAccepted && s.outbox?.length && s.problem)
+                    return Boolean(s.outbox?.some(op=>op.id===window.inboxAccepted) && s.problem)
                 }""")
                 assert not (data / "session.json").exists()
                 assert host({"action": "open"})["ok"]
