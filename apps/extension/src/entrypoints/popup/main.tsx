@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
+import { BrandLogo, Button } from '@yopo/ui';
 import type { PopupRequest, PopupResponse, PopupResult, Preview, Status } from '@yopo/protocol';
 import { Manage, Setup, Welcome } from './views';
 import './style.css';
@@ -131,13 +132,10 @@ function App() {
   return (
     <>
       <header inert={pending !== null}>
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcSet="/icons/yopo-dark.svg" />
-          <img src="/icons/yopo.svg" width="99" alt="Yopo" />
-        </picture>
-        <button id="open" className="text" onClick={() => send({ cmd: 'open' })}>
+        <BrandLogo lightSrc="/icons/yopo.svg" darkSrc="/icons/yopo-dark.svg" width="99" alt="Yopo" />
+        <Button id="open" className="text" onClick={() => send({ cmd: 'open' })}>
           打开导航页 <span aria-hidden="true">↗</span>
-        </button>
+        </Button>
       </header>
       <main>
         <div id="error" role="alert" hidden={!error}>{error}</div>

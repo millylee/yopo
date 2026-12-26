@@ -1,3 +1,4 @@
+import { Button } from '@yopo/ui';
 import { useState } from 'react';
 import type { PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
@@ -17,9 +18,9 @@ export function Welcome({ send }: Actions) {
       </div>
       <h1>让书签栏跟着空间切换</h1>
       <p>工作和家庭各有一套书签。切换后，其他空间的书签仍能在浏览器中搜索到。</p>
-      <button id="preview" className="primary" onClick={() => send({ cmd: 'preview' })}>
+      <Button id="preview" className="primary" onClick={() => send({ cmd: 'preview' })}>
         连接服务并预览
-      </button>
+      </Button>
       <small>首次使用需注册本机 Yopo 服务。预览不会修改书签。</small>
     </section>
   );
@@ -76,9 +77,9 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
       <div className="row caption">
         <h2>导入到初始空间 · {selected.size} 项</h2>
         {eligible.length > 0 &&
-          <button className="text" onClick={() => setSelected(new Set(all ? [] : eligible.map(n => n.id)))}>
+          <Button className="text" onClick={() => setSelected(new Set(all ? [] : eligible.map(n => n.id)))}>
             {all ? '取消全选' : '全选可导入项'}
-          </button>}
+          </Button>}
       </div>
       {items.length > 0
         ? <p>不勾选的条目将固定在栏内。勾选文件夹会导入全部子项。</p>
@@ -108,8 +109,8 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
         </div>
       )}
       <div className="row actions">
-        <button id="cancel" onClick={() => send({ cmd: 'status' })}>取消</button>
-        <button id="bind" className="primary" disabled={!canBind} onClick={bind}>备份并启用</button>
+        <Button id="cancel" onClick={() => send({ cmd: 'status' })}>取消</Button>
+        <Button id="bind" className="primary" disabled={!canBind} onClick={bind}>备份并启用</Button>
       </div>
     </section>
   );
@@ -140,12 +141,12 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
           const current = active === s.id;
           const attach = !bound.has(s.id);
           return (
-            <button key={s.id} title={s.name} aria-pressed={current}
+            <Button key={s.id} title={s.name} aria-pressed={current}
               disabled={current || paused || Boolean(job)}
               onClick={() => send({ cmd: attach ? 'attach' : 'switch', id: s.id })}>
               <span>{s.name}</span>
               <b>{attach ? '接入 +' : current ? '✓ 使用中' : '切换 →'}</b>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -153,7 +154,7 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
         <div id="missing" className="notice">
           <p id="absent">{missing.length} 个条目缺失，请核对原生书签和备份。</p>
           <ul>{missing.map(n => <li key={n.id}>{n.title || '未命名'}</li>)}</ul>
-          <button id="trash" onClick={approve}>核对后移入回收站</button>
+          <Button id="trash" onClick={approve}>核对后移入回收站</Button>
         </div>
       )}
       <p id="info" role="status">
@@ -163,13 +164,13 @@ export function Manage({ state, send, onExport }: Actions & { state: Status; onE
         {job && ' · 待恢复 ' + job.done + '/' + job.total}
       </p>
       <div className="row actions">
-        <button id="sync" className="primary" disabled={paused} onClick={() => send({ cmd: 'sync' })}>
+        <Button id="sync" className="primary" disabled={paused} onClick={() => send({ cmd: 'sync' })}>
           {job ? '重试恢复' : '立即同步'}
-        </button>
-        <button id="pause" onClick={() => send({ cmd: paused ? 'resume' : 'pause' })}>
+        </Button>
+        <Button id="pause" onClick={() => send({ cmd: paused ? 'resume' : 'pause' })}>
           {paused ? '继续' : '暂停'}
-        </button>
-        <button id="export" title="备份可能包含私人网址，请妥善保管" onClick={onExport}>导出备份</button>
+        </Button>
+        <Button id="export" title="备份可能包含私人网址，请妥善保管" onClick={onExport}>导出备份</Button>
       </div>
     </section>
   );
