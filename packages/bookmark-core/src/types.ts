@@ -48,7 +48,7 @@ export interface NativeFields {
 // by moving their corresponding native subtrees into an archive.
 export interface BookmarksApi {
   getTree(): Promise<NativeNode[]>
-  move(id: string, destination: { parentId: string }): Promise<unknown>
+  move(id: string, destination: { parentId: string; index?: number }): Promise<unknown>
   update(id: string, fields: NativeFields): Promise<unknown>
   create(fields: NativeFields & { parentId: string }): Promise<{ id: string }>
 }
@@ -67,7 +67,7 @@ export interface CaptureOptions {
 export type Capture = { missing: NodeRecord[] } | { changes: Change[]; binding: Binding }
 
 export type Step =
-  | { kind: 'move'; id: string; parent: string }
+  | { kind: 'move'; id: string; parent: string; index?: 0 }
   | { kind: 'create'; id: string; parent: string; fields: NativeFields }
   | { kind: 'edit'; id: string; fields: NativeFields }
 

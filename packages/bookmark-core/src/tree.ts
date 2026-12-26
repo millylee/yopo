@@ -199,14 +199,16 @@ function singleSwitch(board: NativeNode[], b: Binding, targetId: string): Plan {
   const movingIn = childrenOf(board, target.folder)
   return {
     steps: [
-      ...movingOut.map((n): Step => ({ kind: 'move', id: n.id, parent: source.folder })),
+      // Retire overflow entries first so the visible toolbar doesn't scroll
+      // through the entire space. Prepending restores the original order.
+      ...movingOut.reverse().map((n): Step => ({ kind: 'move', id: n.id, parent: source.folder, index: 0 })),
       ...movingIn.map((n): Step => ({ kind: 'move', id: n.id, parent: b.bar })),
     ],
     binding: { ...b, active: targetId },
   }
 }
 
-// Simulate one browser operation. A move appends an entire subtree.
+// Old journals and ordinary projections append. New switch-out moves prepend.
 export function simulate(board: NativeNode[], step: Step): void {
   if (step.kind === 'edit') {
     const node = findNode(board, step.id)
@@ -229,7 +231,9 @@ export function simulate(board: NativeNode[], step: Step): void {
     )[0]
     requireSafe(node, '待移动条目缺失。')
   }
-  childrenOf(board, step.parent).push(node)
+  const children = childrenOf(board, step.parent)
+  if (step.kind === 'move' && step.index === 0) children.unshift(node)
+  else children.push(node)
 }
 
 // storage.local may reorder object properties while preserving array order.
@@ -265,7 +269,12 @@ export async function resume(
       typeof job.created === 'object',
     '恢复进度无效，已暂停。',
   )
-  requireSafe(job.type !== 'switch' || job.steps.every((s) => s.kind === 'move'), '切换任务仅支持移动。')
+  requireSafe(
+    job.type !== 'switch' ||
+      (Object.keys(job.created).length === 0 &&
+        job.steps.every((s) => s.kind === 'move' && (s.index === undefined || s.index === 0))),
+    '切换任务仅支持移动。',
+  )
   const expected = structuredClone(job.before)
   // Check persisted plans too: a corrupt or stale journal must never direct
   // Chrome to move between the device and a Google account.
@@ -303,7 +312,8 @@ export async function resume(
     const step = materialize(raw)
     const actual = await read()
     if (equal(actual, expected)) {
-      if (step.kind === 'move') await api.move(step.id, { parentId: step.parent })
+      if (step.kind === 'move')
+        await api.move(step.id, step.index === 0 ? { parentId: step.parent, index: 0 } : { parentId: step.parent })
       else if (step.kind === 'edit') await api.update(step.id, step.fields)
       else if (step.kind === 'create') {
         const result = await api.create({ parentId: step.parent, ...step.fields })

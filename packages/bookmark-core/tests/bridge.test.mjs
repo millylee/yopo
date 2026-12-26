@@ -28,7 +28,7 @@ function harness(){
   const calls=[]
   const api={
     async getTree(){ return clone(tree) },
-    async move(id,{parentId}){
+    async move(id,{parentId,index}){
       calls.push('move')
       const target=lookup(parentId)
       const item=lookup(id)
@@ -36,7 +36,7 @@ function harness(){
       assert.equal(item.source,target.source,'cross-browser move')
       const parent=lookup(item.parentId)
       parent.children.splice(parent.children.indexOf(item),1)
-      target.children.push(item)
+      target.children.splice(index ?? target.children.length,0,item)
       item.parentId=parentId
       return clone(item)
     },
@@ -134,6 +134,30 @@ test('native round trip preserves IDs, nesting, order and fixed item with zero d
   assert.deepEqual(h.calls,Array(8).fill('move'))
   assert.equal(h.db.applied.length,applied)
   assert.deepEqual(h.db.backups.map(b=>b.reason),['initial','switch','switch'])
+})
+
+test('switch-out removes overflow first, prepends to storage, and keeps the pinned prefix stable',async()=>{
+  const h=harness()
+  for(let i=0;i<45;i++) h.bar.children.push({...link('item'+i,'Page '+i),parentId:h.bar.id})
+  const {token}=await h.bridge.preview()
+  const selected=h.bar.children.slice(1).map(n=>n.id)
+  await h.bridge.bind({token,active:'work',selected})
+  const old=clone(h.tree)
+  const folderId=h.local.binding.spaces.find(s=>s.id==='work').folder
+  const moved=[], move=h.api.move
+  h.api.move=async(id,dest)=>{
+    if(dest.parentId===folderId){
+      assert.equal(id,h.bar.children.at(-1).id)
+      assert.equal(dest.index,0)
+      moved.push(id)
+    }
+    return move(id,dest)
+  }
+  await h.bridge.switchTo('home')
+  assert.deepEqual(moved,[...selected].reverse())
+  assert.deepEqual(h.lookup(folderId).children.map(n=>n.id),selected)
+  await h.boot().switchTo('work')
+  assert.deepEqual(h.tree,old)
 })
 
 for(const timing of ['before','after']){
