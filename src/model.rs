@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +172,74 @@ pub fn check_removals(removed: usize, live: usize) -> Result<()> {
     Ok(())
 }
 
+// Compare only complete trees independently added since the common ancestor.
+// The parent ID anchors the location. Child counts in the preorder sequence
+// retain folder boundaries, while new IDs and absolute sort keys are immaterial.
+#[derive(PartialEq, Eq, Hash)]
+struct Addition<'a> {
+    parent: Option<&'a str>,
+    preorder: Vec<(&'a str, &'a str, &'a str, usize)>,
+}
+
+fn additions<'a>(side: &'a Tree, base: &Tree, other: &Tree) -> HashSet<Addition<'a>> {
+    let fresh = |n: &Node| !base.contains_key(&n.id) && !other.contains_key(&n.id);
+    let roots: Vec<_> = side
+        .values()
+        .filter(|n| {
+            n.deleted_at.is_none()
+                && fresh(n)
+                && n.parent_id.as_ref().is_none_or(|p| {
+                    base.contains_key(p)
+                        && other
+                            .get(p)
+                            .is_some_and(|parent| parent.deleted_at.is_none())
+                })
+        })
+        .collect();
+    if roots.is_empty() {
+        return HashSet::new();
+    }
+    let mut children: HashMap<&str, Vec<&Node>> = HashMap::new();
+    for n in side.values().filter(|n| n.deleted_at.is_none()) {
+        if let Some(parent) = n.parent_id.as_deref() {
+            children.entry(parent).or_default().push(n);
+        }
+    }
+    for group in children.values_mut() {
+        group.sort_by(|a, b| {
+            a.sort
+                .partial_cmp(&b.sort)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+    }
+    roots
+        .into_iter()
+        .filter_map(|root| {
+            let mut stack = vec![root];
+            let mut preorder = Vec::new();
+            while let Some(n) = stack.pop() {
+                // Moving a pre-existing child into a new folder isn't an import.
+                if !fresh(n) {
+                    return None;
+                }
+                let group = children.get(n.id.as_str()).map_or(&[][..], Vec::as_slice);
+                preorder.push((
+                    n.kind.as_str(),
+                    n.title.as_str(),
+                    n.url.as_str(),
+                    group.len(),
+                ));
+                stack.extend(group.iter().rev().copied());
+            }
+            Some(Addition {
+                parent: root.parent_id.as_deref(),
+                preorder,
+            })
+        })
+        .collect()
+}
+
 impl Snapshot {
     pub fn check(&self, id: &str) -> Result<()> {
         ensure!(
@@ -196,6 +264,12 @@ impl Snapshot {
                     .keys()
                     .all(|k| self.nodes.contains_key(k) && remote.nodes.contains_key(k)),
                 "书签异常缺失，已暂停同步"
+            );
+            let local = additions(&self.nodes, &base.nodes, &remote.nodes);
+            ensure!(
+                local.is_empty()
+                    || local.is_disjoint(&additions(&remote.nodes, &base.nodes, &self.nodes)),
+                "两端在同一位置独立添加了内容相同的书签或文件夹，请核对后选择版本"
             );
             out.space.name = field(&base.space.name, &self.space.name, &remote.space.name)?;
         } else if self.nodes.is_empty() {

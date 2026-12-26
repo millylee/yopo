@@ -444,6 +444,73 @@ test('a concurrent transfer and edit cannot overwrite either version or split th
     assert.deepEqual(readLibrary(files).public.nodes.book,{...original,spaceId:'public'})
   })
 
+function newPublicTree(prefix,parentId=null,reverse=false){
+  const root={...bookmark(prefix+'-root','public'),type:'folder',title:'资料',parentId,url:''}
+  const folder={...root,id:prefix+'-inner',title:'参考',parentId:root.id}
+  const left={...bookmark(prefix+'-item1','public'),title:'A',parentId:folder.id,sort:reverse?20:10}
+  const right={...left,id:prefix+'-item2',title:'B',sort:reverse?10:20}
+  return [root,folder,left,right]
+}
+
+test('independent public imports with different IDs and the same ordered subtree require review',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
+    const parent={...bookmark('same-parent','public'),type:'folder',url:''}
+    await a.start()
+    await a.send(batch(change(parent)))
+    await a.send(config)
+    await a.send(syncDefault)
+    await b.start()
+    await b.send(config)
+    await b.send(syncDefault)
+    const left=newPublicTree('left',parent.id)
+    const right=newPublicTree('right',parent.id).map(n=>({...n,sort:n.sort*100}))
+    await a.send(transfer((await a.send()).revision,...left.map(n=>change(n))))
+    await b.send(transfer((await b.send()).revision,...right.map(n=>change(n))))
+    const bBefore=await b.send()
+    await a.send(syncDefault)
+    const file=files.get(libraryPath('webdav'))
+    const attempt=await b.send(syncDefault)
+    assert.equal(attempt.conflicts,1)
+    const conflict=await b.send()
+    assert.equal(syncRow(conflict,'public').conflict,true)
+    assert.match(syncRow(conflict,'public').error,/独立添加/)
+    assert.deepEqual(conflict.nodes,bBefore.nodes)
+    assert.deepEqual(files.get(libraryPath('webdav')),file)
+    // Resolve explicitly. No ID rewrites, automatic discard, or duplicate live copy.
+    await b.send({action:'sync',spaceId:'public',resolve:'remote',revision:conflict.revision})
+    const resolved=await b.send()
+    assert.equal(syncRow(resolved,'public').conflict,false)
+    assert.deepEqual(resolved.nodes.filter(n=>n.deletedAt===null).map(n=>n.id).sort(),[parent,...left].map(n=>n.id).sort())
+    assert.deepEqual(resolved.nodes.filter(n=>n.deletedAt!==null).map(n=>n.id).sort(),right.map(n=>n.id).sort())
+  })
+
+test('one-sided repeats, identical subtrees in different folders, and different orders remain distinct',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url}=await mockStorage(t)
+    const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
+    const folder={...bookmark('first','public'),type:'folder',url:''}
+    const other={...folder,id:'second'}
+    await a.start()
+    await a.send(batch(change(folder),change(other)))
+    await a.send(config)
+    await a.send(syncDefault)
+    await b.start()
+    await b.send(config)
+    await b.send(syncDefault)
+    const left=[...newPublicTree('a',folder.id),...newPublicTree('intentional',folder.id),...newPublicTree('normal')]
+    const right=[...newPublicTree('b',other.id),...newPublicTree('reversed',null,true)]
+    await a.send(batch(...left.map(n=>change(n))))
+    await b.send(batch(...right.map(n=>change(n))))
+    await a.send(syncDefault)
+    assert.equal((await b.send(syncDefault)).conflicts,0)
+    await a.send(syncDefault)
+    const state=await a.send()
+    assert.equal(state.nodes.length,2+left.length+right.length)
+    assert.deepEqual(state.nodes,(await b.send()).nodes)
+  })
+
 for(const interveningEdit of [false,true]){
   test('lost WebDAV PUT response after transfer: '+(interveningEdit?'different remote bytes stay protected':'a verified receipt survives restart'),
     {skip:process.platform!=='win32'},async t=>{
