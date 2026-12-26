@@ -47,6 +47,9 @@ export interface ApplyRequest {
   clientId: string
   changes: Change[]
   wake?: boolean
+  /** A transfer is an atomic, revision-checked batch. Ordinary capture never sets this. */
+  transfer?: true
+  revision?: number
 }
 
 export interface BackupRequest {
@@ -66,6 +69,8 @@ export type NativeRequest =
   | ApplyRequest
 
 export interface RemoteState {
+  transferVersion?: number
+  publicConflict?: boolean
   spaces: Space[]
   revision: number
   nodes: NodeRecord[]

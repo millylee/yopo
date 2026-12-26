@@ -30,6 +30,8 @@ export interface SnapshotInfo {
 }
 
 export interface WebState {
+  transferVersion?: number
+  publicConflict?: boolean
   ok: true
   revision: number
   spaces: Space[]

@@ -47,6 +47,8 @@ export interface Status {
   newSpaces: Space[];
   count?: number;
   fixedCount?: number;
+  publicCount?: number;
+  publicConflict?: boolean;
   scopeIssue?: ScopeIssue;
   unified?: boolean;
   accountOffline?: boolean;

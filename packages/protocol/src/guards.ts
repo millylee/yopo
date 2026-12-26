@@ -20,6 +20,8 @@ function isNode(value: unknown): value is NodeRecord {
 
 export function isRemoteState(value: unknown): value is RemoteState {
   return isObject(value) && Number.isSafeInteger(value.revision) &&
+    (value.transferVersion === undefined || Number.isSafeInteger(value.transferVersion)) &&
+    (value.publicConflict === undefined || typeof value.publicConflict === 'boolean') &&
     Array.isArray(value.spaces) && value.spaces.every(isSpace) &&
     Array.isArray(value.nodes) && value.nodes.every(isNode) &&
     (value.nextOffset == null || Number.isSafeInteger(value.nextOffset)) &&
