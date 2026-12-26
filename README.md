@@ -9,7 +9,7 @@ Yopo 是一个本地优先的多空间书签管理和网址导航工具。安装
 
 首版采用[原生书签移动模式](docs/architecture.md#原生书签切换)。切换时将原空间条目收进浏览器的 Yopo 目录，再把目标空间条目移入书签栏。非激活空间的书签仍可在书签管理器中搜索到。
 
-**扩展和本机服务 0.4.0**　当前面向 Windows x64。导航页嵌入 Rust 程序。扩展使用 WXT、TypeScript 和 React，支持 Chrome / Edge MV3、Firefox MV3 / MV2。Chromium MV2 仅为兼容构建。首次接入请先用测试配置文件验证往返切换，并在浏览器中导出原有书签。
+**扩展和本机服务 0.4.1**　当前面向 Windows x64。导航页嵌入 Rust 程序。扩展使用 WXT、TypeScript 和 React，支持 Chrome / Edge MV3、Firefox MV3 / MV2。Chromium MV2 仅为兼容构建。首次接入请先用测试配置文件验证往返切换，并在浏览器中导出原有书签。
 
 **升级提醒**　先备份并暂停扩展，保持原加载路径，升级本机服务后在扩展管理页点「重新加载」。请勿卸载或改为加载 `.output` 目录，避免浏览器分配新的扩展 ID。共用同一远端书签库的设备请一起升级。包含公共空间的共享文件使用 v2 格式，旧版会停止同步。详见[升级说明](docs/operations.md#从旧版升级)。
 
@@ -55,7 +55,9 @@ pnpm install --frozen-lockfile
 pnpm build:all
 ```
 
-完整 Windows 分发包可用 `.\scripts\package.ps1` 生成。脚本会检查可执行文件中嵌入的 HTML、JS 和 CSS 与当前版本是否一致。
+已有开发版用户使用 `.\scripts\package.ps1` 生成便携包，保留原扩展路径。打包会验证内嵌网页和五档小章鱼图标。
+
+首次试用可用 Inno Setup 6 生成[当前用户安装包](docs/operations.md#内测安装包)，已用 6.7.4 编译。运行 `.\scripts\package-preview.ps1`，可用 `-Compiler` 指定 ISCC.exe。安装器按选择注册 Host，附离线接入指南。新用户还需在浏览器里手动加载一次扩展。内测版固定 ID 只写入隔离的副本，不修改开发版清单。商店发布时需要按各渠道的正式 ID 重新配置。
 
 1. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，打开 `apps/extension`，复制显示的扩展 ID。
 2. 在项目根目录运行下方命令。将占位内容替换成实际的 32 位 ID。Edge 改用 `-Browser Edge`。脚本只为当前系统用户和指定扩展注册 Native Host。加 `-WhatIf` 仅预览，加 `-Unregister` 注销。
@@ -94,5 +96,7 @@ uv run tests/web_smoke.py
 | --- | --- |
 | [架构设计](docs/architecture.md) | 产品范围、服务边界、启动流程、空间与同步模型 |
 | [原生书签切换](docs/architecture.md#原生书签切换) | 书签栏管理范围、离线变更与浏览器账户同步 |
+| [原生收藏与拖放](docs/operations.md#原生收藏与拖放) | Ctrl+D 目录选择、拖入书签栏、误存恢复和私有边界 |
+| [待办与验收](docs/roadmap.md) | Xmarks 等方案调研、拖放回归矩阵和三阶段分发计划 |
 | [待讨论的问题](docs/architecture.md#下一轮设计讨论) | 存储切换、并发冲突和新标签页接入 |
 | [品牌资源](assets/brand/README.md) | 小章鱼图标、Round 横标、深浅色主题与尺寸 |

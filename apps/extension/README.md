@@ -1,6 +1,6 @@
-# Yopo 书签空间扩展 0.4.0
+# Yopo 书签空间扩展 0.4.1
 
-**首次试用**请先阅读[安装和运行说明](../../docs/operations.md)。**已接入用户**请使用[原路径升级](../../docs/operations.md#从旧版升级)，保留扩展 ID、固定项、待提交操作和目录映射。公共空间与批量移动需要匹配的 0.4.0 本机服务。
+**首次试用**请先阅读[安装和运行说明](../../docs/operations.md)。**已接入用户**请使用[原路径升级](../../docs/operations.md#从旧版升级)，保留扩展 ID、固定项、待提交操作和目录映射。公共空间与批量移动需要 0.4 系列本机服务。首次接入的「检测连接」要求 0.4.1 及以上 Host，检测不唤醒 Daemon。
 
 WXT + TypeScript + React。书签操作由 `@yopo/bookmark-core` 处理，通过 `@yopo/sdk` 调用本机服务。弹窗和 Web 使用 `@yopo/ui` 及 `@yopo/protocol`。在仓库根目录使用 Node.js 24 和 pnpm 10 执行 `pnpm install --frozen-lockfile`、`pnpm build:all`。只需要 Chrome 时可执行 `pnpm build:extension`。
 
@@ -78,6 +78,7 @@ uv run apps/extension/tests/unified_smoke.py
 uv run --with playwright python -m playwright install chromium
 uv run apps/extension/tests/chromium_smoke.py
 uv run apps/extension/tests/management_smoke.py
+uv run apps/extension/tests/native_input_smoke.py
 ```
 
 可用 `YOPO_TEST_BIN` 和 `YOPO_TEST_CHROMIUM` 指定程序路径。测试复制可执行文件到仓库的临时目录，在独立配置文件中实际操作浏览器、扩展和 SQLite，通过标准输入输出交换 Native Messaging 消息帧。测试绕过系统注册表查找并关闭长连接通知，验证接入、原生切换、离线收件箱和恢复。它不会操作日常使用的浏览器配置文件。
@@ -89,3 +90,5 @@ uv run apps/extension/tests/management_smoke.py
 Firefox 联调需指定 `YOPO_TEST_FIREFOX` 和 `YOPO_GECKODRIVER`，再运行 `uv run apps/extension/tests/firefox_smoke.py`。两种 Manifest 分别运行在临时配置中，原生通信由测试夹具模拟。另用 `pnpm test:daemon` 验证真实 Firefox 参数及消息帧处理。
 
 使用 `uv run apps/extension/tests/cross_browser_smoke.py` 验证两个浏览器共用同一个临时 Daemon。Chromium 把目录转入公共空间后，在 Firefox 中编辑其中的书签，检查两端独立切换和重复同步行为。测试用本机回环连接转发实际消息帧，绕过注册表发现。
+
+内测版使用独立的 `packaging/windows/preview-public.pem` 固定解压目录加载时的 Chromium ID。这个公钥只标识内测副本，不用于程序签名。请勿替换公钥或将它加入开发版清单。将 `YOPO_PREVIEW_STAGE` 指向安装包解出的程序目录或构建脚本输出的 source 目录，运行 `uv run apps/extension/tests/preview_setup_smoke.py`，检查离线指南、不同安装路径的 ID 和版本握手。
