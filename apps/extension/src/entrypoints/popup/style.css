@@ -190,3 +190,12 @@ select:disabled { opacity: 1; cursor: default; }
 #quick-form input { display:block; width:100%; padding:8px; margin:4px 0 10px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; font:inherit; font-weight:400; }
 #quick-saved { color:var(--accent); }
 .space-color { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; }
+
+:lang(en) .caption { flex-wrap: wrap; }
+:lang(en) #scope-warning .row, :lang(en) .actions { flex-wrap: wrap; }
+:lang(en) button { white-space: normal; overflow-wrap: anywhere; }
+:lang(en) .actions button { padding-inline: 10px; }
+:lang(en) #spaces b { flex-shrink: 0; }
+:lang(en) #management { flex-wrap: wrap; }
+:lang(en) #open-manager { font-size: 12px; }
+:lang(en) #quick { white-space: normal; }

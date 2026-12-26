@@ -1,3 +1,4 @@
+import { spaceLabel } from '../../presentation'
 import { useState } from 'react'
 import type { PopupRequest, QuickOptions } from '@yopo/protocol'
 import { Button, displayBookmarkUrl } from '@yopo/ui'
@@ -81,7 +82,7 @@ export function Quick({
           {!destination && <option value="">{t('选择空间', '選擇空間', 'Choose a space')}</option>}
           {options.spaces.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.icon} {s.name}
+              {s.icon} {spaceLabel(s)}
             </option>
           ))}
         </select>

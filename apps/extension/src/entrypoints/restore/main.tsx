@@ -1,3 +1,4 @@
+import { messageText, usePageLocale } from '../../presentation'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { browser } from 'wxt/browser'
@@ -27,6 +28,7 @@ function download(text: string) {
 }
 
 function Recovery() {
+  usePageLocale(() => t('恢复与迁移', '還原與移轉', 'Recovery and migration'))
   const [profile, setProfile] = useState<ProfileState>()
   const [preview, setPreview] = useState<RecoveryPreview>()
   const [authorized, setAuthorized] = useState(false)
@@ -112,7 +114,7 @@ function Recovery() {
       </p>
       {error && (
         <div id="error" className="warning" role="alert">
-          {error}
+          {messageText(error)}
         </div>
       )}
       {notice && (
@@ -122,11 +124,7 @@ function Recovery() {
       )}
       {busy && (
         <p role="status">
-          {t(
-            '正在核对，请勿移动书签…',
-            '正在核對，請勿移動書籤…',
-            'Checking. Please leave bookmarks unchanged…',
-          )}
+          {t('正在核对，请勿移动书签…', '正在核對，請勿移動書籤…', 'Checking. Please leave bookmarks unchanged…')}
         </p>
       )}
       {profile && (
@@ -227,9 +225,7 @@ function Recovery() {
               setNotice('')
               setError('')
               if (file.size > 32 * 1024 * 1024) {
-                setError(
-                  t('备份不能超过 32 MiB。', '備份不能超過 32 MiB。', 'Maximum backup size is 32 MiB.'),
-                )
+                setError(t('备份不能超过 32 MiB。', '備份不能超過 32 MiB。', 'Maximum backup size is 32 MiB.'))
                 return
               }
               try {
@@ -249,8 +245,7 @@ function Recovery() {
               : t('恢复预览', '還原預覽', 'Recovery preview')}
           </h2>
           <p>
-            {preview.active} ·{' '}
-            {preview.dual ? t('本机和账户', '本機和帳戶', 'Local and account') : preview.scope}
+            {preview.active} · {preview.dual ? t('本机和账户', '本機和帳戶', 'Local and account') : preview.scope}
           </p>
           {migration && (
             <p>
@@ -260,9 +255,8 @@ function Recovery() {
           <p id="counts">
             {t('匹配', '符合', 'Matched')} {preview.counts.matched} ·{' '}
             {t('保留新增项', '保留新增項目', 'Kept extras')} {preview.counts.retained} ·{' '}
-            {t('待补回', '待補回', 'To restore')} {preview.counts.folders}{' '}
-            {t('个文件夹', '個資料夾', 'folders')} · {preview.counts.bookmarks}{' '}
-            {t('个书签', '個書籤', 'bookmarks')}
+            {t('待补回', '待補回', 'To restore')} {preview.counts.folders} {t('个文件夹', '個資料夾', 'folders')}{' '}
+            · {preview.counts.bookmarks} {t('个书签', '個書籤', 'bookmarks')}
           </p>
           {preview.additions.length > 0 && (
             <ul>
@@ -274,9 +268,7 @@ function Recovery() {
               ))}
               {preview.additions.length > limit && (
                 <li>
-                  <Button onClick={() => setLimit(limit + 100)}>
-                    {t('显示更多', '顯示更多', 'Show more')}
-                  </Button>
+                  <Button onClick={() => setLimit(limit + 100)}>{t('显示更多', '顯示更多', 'Show more')}</Button>
                 </li>
               )}
             </ul>
@@ -284,7 +276,7 @@ function Recovery() {
           {preview.conflicts.length > 0 ? (
             <div className="warning" id="conflicts">
               {preview.conflicts.map((text, i) => (
-                <p key={i}>{text.replace(/https?:\/\/\S+/gi, displayBookmarkUrl)}</p>
+                <p key={i}>{messageText(text).replace(/https?:\/\/\S+/gi, displayBookmarkUrl)}</p>
               ))}
             </div>
           ) : (
