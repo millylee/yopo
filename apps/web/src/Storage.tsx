@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, Icon } from '@yopo/ui'
 import type { Credentials, Space, SpaceSync, StorageKind, SyncConfig, WebCommand } from '@yopo/protocol'
 import { Dialog, field, Heading, Tool } from './common'
-import { formatTime, safeURL, spaceIcon } from './library'
+import { formatTime, storageURL, spaceIcon } from './library'
 import { useWorkspace } from './workspace'
 
 const providers: Record<StorageKind, string> = { webdav: 'WebDAV', s3: 'S3', local: '仅本地' }
@@ -220,7 +220,7 @@ export function StorageEditor({ space }: { space?: Space }) {
       username: field(form, 'username'), password: String(form.get('password') ?? ''),
     }
     if (kind === 'webdav' || kind === 's3') {
-      const url = safeURL(credentials.endpoint ?? '')
+      const url = storageURL(credentials.endpoint ?? '')
       if (!url || url.search || url.hash) throw new Error('请使用完整地址，不要附带凭据、查询参数或片段。')
     }
     let command: WebCommand

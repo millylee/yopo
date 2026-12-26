@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {apply, bookmarkURL, buildIndex, parseRoute, reorder, safeURL} from '../src/library.ts'
+import {apply, bookmarkLink, bookmarkURL, buildIndex, hasBookmarkUserInfo, parseRoute, reorder, storageURL} from '../src/library.ts'
 
 const item=(id,opts={})=>({
   id,type:'bookmark',title:'same title',url:'https://example.org/',parentId:null,
@@ -55,11 +55,30 @@ test('restoring a directory preserves separately trashed children',()=>{
   assert.equal(parseRoute('#space/work/a',index).folder,undefined)
 })
 
-test('URLs keep local ports and reject executable schemes or embedded credentials',()=>{
+test('URLs keep local ports and reject executable schemes',()=>{
   assert.equal(bookmarkURL('example.org').href,'https://example.org/')
   assert.equal(bookmarkURL('localhost:17321/#all').host,'localhost:17321')
-  for (const value of ['javascript:alert(1)','file:///tmp/a','https://user:password@example.org','data:text/html,example']) {
-    assert.equal(safeURL(value),null)
+  for (const value of ['javascript:alert(1)','file:///tmp/a','data:text/html,example','https://user:pass@']) {
+    assert.equal(bookmarkLink(value),null)
+    assert.equal(storageURL(value),null)
     assert.throws(()=>bookmarkURL(value))
   }
+})
+
+test('HTTP(S) bookmarks keep userinfo while storage endpoints reject it',()=>{
+  for (const auth of ['tester', 'tester:p%40ss%3Aword', ':sample']) {
+    const value='http://'+auth+'@localhost:8090/test?q=a@b#demo'
+    const url=bookmarkURL(value)
+    assert.equal(url.hostname,'localhost')
+    assert.equal(url.href,value)
+    assert.equal(bookmarkLink(value).href,url.href)
+    assert.equal(hasBookmarkUserInfo(value),true)
+    assert.equal(storageURL(value),null)
+  }
+  const secure='https://demo:test@example.org/'
+  assert.equal(bookmarkURL(secure).href,secure)
+  assert.equal(storageURL(secure),null)
+  assert.equal(storageURL('https://example.org/a@b').href,'https://example.org/a@b')
+  assert.equal(hasBookmarkUserInfo('https://example.org/a@b'),false)
+  assert.equal(hasBookmarkUserInfo('tester@example.org'),true)
 })

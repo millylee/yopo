@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { NodeRecord, Space, WebCommand } from '@yopo/protocol'
 import { Dialog, field } from './common'
-import { apply, bookmarkURL } from './library'
+import { apply, bookmarkURL, hasBookmarkUserInfo } from './library'
 import { StorageEditor } from './Storage'
 import { TransferEditor } from './Transfer'
 import { useWorkspace, type Editor } from './workspace'
@@ -57,6 +57,7 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
   const [id] = useState(() => before?.id ?? crypto.randomUUID())
   const [spaceId, setSpaceId] = useState(editor.spaceId)
   const [parent, setParent] = useState(editor.parentId ?? '')
+  const [hasUserInfo, setHasUserInfo] = useState(() => hasBookmarkUserInfo(before?.url ?? ''))
   const folders = useMemo(() => index.folders(spaceId, before?.id), [index, spaceId, before?.id])
 
   function prepare(form: FormData) {
@@ -82,7 +83,9 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
     <Dialog title={title} save={before ? '保存' : title} prepare={prepare}>
       {!folder && <label>网址
         <input name="url" inputMode="url" spellCheck={false} placeholder="https://example.com" defaultValue={before?.url}
+          onChange={event => setHasUserInfo(hasBookmarkUserInfo(event.currentTarget.value))}
           maxLength={16384} required />
+        {hasUserInfo && <small>网址中的登录信息会随书签一起保存。开启同步后，远端也会保留完整网址。</small>}
       </label>}
       <label>{folder ? '文件夹名称' : '标题'}
         <input name="title" required={folder} maxLength={4096} defaultValue={before?.title}

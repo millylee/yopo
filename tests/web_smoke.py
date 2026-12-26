@@ -206,7 +206,15 @@ def tree_and_navigation(ui):
     assert ui.state()["revision"] == revision
     button(ui.dialog, "取消").click()
     ui.add("Alpha", "example.org/alpha")
-    ui.add("Beta", "https://example.org/beta")
+    test_url = "https://qa:dummy%40example@example.org/beta"
+    ui.add("Beta", test_url)
+    anchor = ui.view.locator('a[href="' + test_url + '"]')
+    expect(anchor).to_be_visible()
+    assert "dummy" not in anchor.get_attribute("title")
+    assert "dummy" not in ui.view.inner_text()
+    ui.menu("Beta", "编辑与移动")
+    expect(ui.field("url")).to_have_value(test_url)
+    button(ui.dialog, "取消").click()
     expect(ui.titles).to_have_text(["Alpha", "Beta"])
     ui.menu("Beta", "上移")
     expect(ui.titles).to_have_text(["Beta", "Alpha"])

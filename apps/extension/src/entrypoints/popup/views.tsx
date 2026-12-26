@@ -1,4 +1,4 @@
-import { Button, Icon } from '@yopo/ui';
+import { Button, displayBookmarkUrl, Icon } from '@yopo/ui';
 import { useState } from 'react';
 import type { MigrationPreview, PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
@@ -96,17 +96,17 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           </Button>}
       </div>
       {items.length > 0
-        ? <p className="entry-note">勾选文件夹会导入全部子项。未勾选项只固定在栏内，Yopo 不上传。可稍后从“管理书签”中选中并转到公共空间。</p>
+        ? <p className="entry-note">勾选文件夹会导入全部子项，网址内的用户名和密码也会一同保存和同步。未勾选项只固定在栏内，可稍后通过“管理书签”转入。</p>
         : <p className="entry-note">当前没有需要导入的书签。</p>}
       <div id="entries" className="items">
         {items.map(item => (
-          <label key={item.id} title={item.title} data-protected={item.protected || undefined}>
+          <label key={item.id} title={displayBookmarkUrl(item.title)} data-protected={item.protected || undefined}>
             <input type="checkbox" value={item.id} disabled={!item.allowed || item.protected}
               checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
             {!firefox && <span className="source-badge" data-source={item.scope ?? scope}>
               {shortLabel[item.scope ?? scope]}
             </span>}
-            <span className="entry-title">{item.title}</span>
+            <span className="entry-title">{displayBookmarkUrl(item.title)}</span>
             {(item.protected || !item.allowed) && <span className="protected">
               {item.protected ? '疑似副本' : '仅固定'}
             </span>}
@@ -290,7 +290,7 @@ export function Manage({ state, send, onExport, onManage, migrated }: RecoveryAc
       {missing.length > 0 && !paused && !blocked && (
         <div id="missing" className="notice">
           <p id="absent">{missing.length} 个条目缺失，请核对原生书签和备份。</p>
-          <ul>{missing.map(n => <li key={n.id}>{n.title || '未命名'}</li>)}</ul>
+          <ul>{missing.map(n => <li key={n.id}>{displayBookmarkUrl(n.title) || '未命名'}</li>)}</ul>
           <Button id="trash" onClick={approve}>核对后移入回收站</Button>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Icon } from '@yopo/ui'
+import { Button, Icon, displayBookmarkUrl } from '@yopo/ui'
 import { FIXED, findRows, selectBatch, toggleSelection, type Row, type selectionInfo } from './tree'
 
 type SelectionInfo = ReturnType<typeof selectionInfo>
@@ -29,14 +29,15 @@ function Entry({ row, inherited, partial, checked, disabled, folded, toggle, exp
   const { item, depth, index, end } = row
   const checkbox = useRef<HTMLInputElement>(null)
   const folder = item.type === 'folder'
-  const title = item.title || item.url || '未命名'
+  const url = displayBookmarkUrl(item.url)
+  const title = displayBookmarkUrl(item.title) || url || '未命名'
   const expandable = folder && end > index + 1 && expand
   useEffect(() => {
     if (checkbox.current) checkbox.current.indeterminate = partial
   }, [partial])
   const note = inherited ? '随文件夹移动' : item.note ||
     (!row.movable ? '只能整组移动或保留在原处' : '')
-  const detail = folder ? end - index - 1 + ' 个子项' : item.url
+  const detail = folder ? end - index - 1 + ' 个子项' : url
   return (
     <li className={'tree-row' + (checked ? ' checked' : '')}>
       <span className="indent" style={{ width: Math.min(depth, 8) * 18 }} aria-hidden="true" />

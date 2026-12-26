@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Button, Icon } from '@yopo/ui'
+import { Button, displayBookmarkUrl, Icon } from '@yopo/ui'
 import { batchRows, changeSelection, matchingRows, movePreview, selection, type BatchRow } from './batch'
 import { Dialog, Heading, More } from './common'
+import { hasBookmarkUserInfo } from './library'
 import { messageOf } from './useLibrary'
 import { useWorkspace } from './workspace'
 
@@ -73,9 +74,9 @@ export function BatchBookmarks({ cancel }: { cancel(): void }) {
         const { node, depth, space } = row
         const whole = included.has(node.id)
         const inherited = whole && !roots.has(node.id)
-        const name = node.title || node.url || '未命名'
+        const name = displayBookmarkUrl(node.title || node.url) || '未命名'
         const folder = node.type === 'folder'
-        const detail = folder ? index.branch(space.id, node.id).length + ' 项' : node.url
+        const detail = folder ? index.branch(space.id, node.id).length + ' 项' : displayBookmarkUrl(node.url)
         const path = search ? index.parents(node).map(n => n.title).join(' / ') : ''
         return <Fragment key={node.id}>
           {!route.space && matches[i - 1]?.space.id !== space.id && (
@@ -151,7 +152,7 @@ export function TransferEditor({ ids }: { ids: string[] }) {
               const node = index.byId.get(id)
               return node && <li key={id}>
                 <small>{index.bySpace.get(node.spaceId)?.name} / </small>
-                {node.title || node.url || '未命名'}
+                {displayBookmarkUrl(node.title || node.url) || '未命名'}
               </li>
             })}
             {ids.length > 30 && <li>另有 {ids.length - 30} 个顶层条目</li>}
@@ -163,6 +164,8 @@ export function TransferEditor({ ids }: { ids: string[] }) {
             : sources.has(index.publicSpace?.id) ? '移出公共空间后，其他空间将不再显示这些收藏。' : ''}
           {store.kind === 'local' ? '目标空间当前仅保存在本机。' :
             '目标空间将通过 ' + (store.kind === 'webdav' ? 'WebDAV' : 'S3') + ' 同步。'}
+          {result.command.changes.some(({ after }) => hasBookmarkUserInfo(after.url)) &&
+            '部分网址含登录信息，保存和同步时将保留完整网址。'}
           不同存储位置之间的移动可能受限。
         </p>
       </>}

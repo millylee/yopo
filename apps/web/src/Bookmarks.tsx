@@ -1,18 +1,18 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Icon } from '@yopo/ui'
+import { Button, displayBookmarkUrl, Icon } from '@yopo/ui'
 import type { NodeRecord } from '@yopo/protocol'
 import { Empty, Heading, More, Tool } from './common'
-import { apply, formatTime, reorder, safeURL, spaceIcon, visibleGroups, type Group } from './library'
+import { apply, bookmarkLink, formatTime, reorder, spaceIcon, visibleGroups, type Group } from './library'
 import { BatchBookmarks } from './Transfer'
 import { useWorkspace, type Menu } from './workspace'
 
 function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: boolean }) {
   const { index, visit, setMenu, run } = useWorkspace()
   const folder = node.type === 'folder'
-  const url = folder ? null : safeURL(node.url)
+  const url = folder ? null : bookmarkLink(node.url)
   const host = url?.host?.replace(/^www\./, '') ?? ''
   const detail = folder ? index.branch(node.spaceId, node.id).length + ' 项' : host || '无效网址'
-  const label = node.title || host || '未命名'
+  const label = displayBookmarkUrl(node.title) || host || '未命名'
   const initial = Array.from(label)[0].toUpperCase()
   const path = contextual
     ? [index.bySpace.get(node.spaceId)?.name, ...index.parents(node).map(p => p.title)].join(' / ')
@@ -46,7 +46,7 @@ function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: bool
           onClick={() => visit('space', node.spaceId, node.id)}>{content}</Button>
       ) : url ? (
         <a className="main" href={url.href} target="_blank" rel="noopener noreferrer"
-          title={label + ' · ' + url.href}>{content}</a>
+          title={label + ' · ' + displayBookmarkUrl(url.href)}>{content}</a>
       ) : <span className="main">{content}</span>}
       {node.deletedAt == null
         ? <Tool action="menu" target={node.id} label={label + ' 的选项'} icon="dots"
@@ -92,7 +92,7 @@ export function BookmarkMenu({ menu }: { menu: Menu }) {
   }
   function trash() {
     const group = index.subtree(node)
-    const label = '「' + (node.title || node.url) + '」'
+    const label = '「' + displayBookmarkUrl(node.title || node.url) + '」'
     const description = group.length > 1
       ? '及其中的 ' + (group.length - 1) + ' 个子项都会移入回收站。可在回收站中恢复。'
       : '将从此空间移除，可在回收站中恢复。'

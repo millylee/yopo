@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Button, Icon } from '@yopo/ui'
+import { Button, Icon, displayBookmarkUrl } from '@yopo/ui'
 import type { MovePreview } from '@yopo/protocol'
 import type { Row } from './tree'
 
@@ -47,9 +47,9 @@ export function Preview({ plan, source, destination, roots, busy, onCancel, onCo
         {roots.map(row => (
           <li key={row.item.id}>
             {row.parent && <small>{locationOf(row)} / </small>}
-            {row.item.title || row.item.url || '未命名'}
+            {displayBookmarkUrl(row.item.title || row.item.url) || '未命名'}
             {row.item.type === 'folder' && <small> · 含 {row.end - row.index - 1} 个子项</small>}
-            {row.item.url && row.item.title && <small className="preview-url">{row.item.url}</small>}
+            {row.item.url && row.item.title && <small className="preview-url">{displayBookmarkUrl(row.item.url)}</small>}
           </li>
         ))}
       </ol>
@@ -60,7 +60,7 @@ export function Preview({ plan, source, destination, roots, busy, onCancel, onCo
         {plan.fromFixed > 0 && <p><strong>
           所选的 {plan.fromFixed} 个旧固定项及其子项将交给 Yopo 管理。
         </strong></p>}
-        <p>若目标空间已启用同步，书签和网址可能上传到坚果云、其他 WebDAV 或 S3 存储。</p>
+        <p>若目标空间已启用同步，完整网址（包括其中的用户名和密码）可能上传到坚果云、其他 WebDAV 或 S3 存储。</p>
         {!firefox && <p>浏览器也可能将账户书签变动同步到其他设备。</p>}
       </div>
       {firefox && (

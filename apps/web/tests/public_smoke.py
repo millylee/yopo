@@ -42,6 +42,8 @@ def exercise(page):
             node("duplicate", "Beta", space="home"),
         ],
     }
+    test_url = "https://test-only:p%40ss@example.org/alpha"
+    state["nodes"][3]["url"] = test_url
     writes = []
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -91,6 +93,8 @@ def exercise(page):
     check_width()
     page.locator("#query").fill("alpha")
     expect(rows).to_have_count(1)
+    expect(page.locator(".batch-list")).not_to_contain_text("test-only")
+    expect(page.locator(".batch-list")).to_contain_text("https://example.org/alpha")
     page.locator("[data-act=select-all]").click()
     expect(rows).to_be_checked()
     page.locator("[data-act=invert]").click()
@@ -103,6 +107,7 @@ def exercise(page):
     page.locator("[data-act=bulk-move]").click()
     target = page.locator("#move-target")
     expect(target).to_have_value("public")
+    expect(page.locator("#fields")).to_contain_text("保留完整网址")
     target.select_option("home")
     expect(page.locator("#save")).to_be_disabled()
     expect(page.locator("#fields [role=alert]")).to_be_visible()
@@ -114,10 +119,16 @@ def exercise(page):
     expect(page.locator("h1")).to_have_text("公共空间")
     expect(titles).to_have_text(["Shared", "Tools", "Beta"])
     assert len(writes) == 1
+    assert next(c["after"]["url"] for c in writes[0]["changes"] if c["after"]["id"] == "alpha") == test_url
     assert [(c["after"]["id"], c["after"]["parentId"]) for c in writes[0]["changes"]] == [
         ("tools", None), ("build", "tools"), ("alpha", "build"), ("beta", None)
     ]
     page.set_viewport_size({"width": 1240, "height": 860})
+    page.locator("#query").fill("alpha")
+    link = page.locator("#view article a.main")
+    expect(link).to_have_attribute("href", test_url)
+    expect(link).to_have_attribute("title", "Alpha · https://example.org/alpha")
+    page.locator("[data-act=clear]").click()
     page.locator('[data-act=menu][data-id="shared"]').click()
     page.locator("[data-act=move-to-space]").click()
     target.select_option("home")

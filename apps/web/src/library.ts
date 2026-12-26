@@ -7,20 +7,35 @@ export type Layout = 'grid' | 'list'
 export const formatTime = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
 export const spaceIcon = (id: string) => id === 'home' || id === 'work' ? id : 'space'
 
-export function safeURL(value: string): URL | null {
+export function bookmarkLink(value: string): URL | null {
   try {
     const url = new URL(value)
-    if (url.username || url.password) return null
     return url.protocol === 'https:' || url.protocol === 'http:' ? url : null
   } catch {
     return null
   }
 }
 
-export function bookmarkURL(text: string) {
+// Sync endpoints use separate credential fields. Never accept URL userinfo there.
+export function storageURL(value: string): URL | null {
+  const url = bookmarkLink(value)
+  return url && !url.username && !url.password ? url : null
+}
+
+function bookmarkInput(text: string) {
   const scheme = /^[a-z][a-z\d+.-]*:/i.test(text) && !/^[^:/]+:\d+(?:[/?#]|$)/.test(text)
-  const url = text && safeURL(scheme ? text : 'https://' + text)
-  if (!url) throw new Error('请填写有效的 HTTP 或 HTTPS 网址，且不包含登录凭据。')
+  return text ? bookmarkLink(scheme ? text : 'https://' + text) : null
+}
+
+export function hasBookmarkUserInfo(text: string) {
+  if (!text.includes('@')) return false
+  const url = bookmarkInput(text.trim())
+  return Boolean(url?.username || url?.password)
+}
+
+export function bookmarkURL(text: string) {
+  const url = bookmarkInput(text)
+  if (!url) throw new Error('请填写有效的 HTTP 或 HTTPS 网址。')
   return url
 }
 
