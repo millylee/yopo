@@ -32,7 +32,8 @@ const probe = spawnSync(resolve(exe), ['native'], {
 if (probe.error) throw probe.error
 assert.equal(probe.status, 0, String(probe.stderr))
 assert.equal(probe.stdout.readUInt32LE(), probe.stdout.length - 4)
-assert.deepEqual(JSON.parse(probe.stdout.subarray(4)), { ok: true, hostVersion: version },
+const hostInfo=JSON.parse(probe.stdout.subarray(4))
+assert(hostInfo.ok && hostInfo.hostVersion===version && hostInfo.protocolVersion===1,
   'Host is missing the setup handshake or has a different version')
 
 for (const [target, folder] of [['chrome-mv3', 'extension'], ['firefox-mv3', 'firefox-mv3']]) {

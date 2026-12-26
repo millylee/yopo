@@ -1,5 +1,5 @@
 import {
-  isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
+  protocolVersion, requireCompatible, isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
   isLinkReport, type LinkCheck, type LinkReport, type PreviewResult, type WebCommand, type WebState,
 } from '@yopo/protocol'
 
@@ -13,7 +13,7 @@ export interface WebClient {
 /** Only the daemon serving the page can receive bookmark and credential writes. */
 export function createWebClient(transport: typeof fetch = globalThis.fetch): WebClient {
   async function request(command?: WebCommand | PreviewCommand | LinkCheck): Promise<unknown> {
-    const headers: Record<string, string> = { 'X-Yopo': '1' }
+    const headers: Record<string, string> = { 'X-Yopo': '1', 'X-Yopo-Protocol': String(protocolVersion) }
     if (command) headers['Content-Type'] = 'application/json'
     const options: RequestInit = {
       method: command ? 'POST' : 'GET',
@@ -35,6 +35,7 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
       if (error instanceof SyntaxError) throw new Error('本地服务返回的数据格式无效。')
       throw new Error('连接本地服务失败，请确认 Yopo 正在运行。')
     }
+    requireCompatible(data)
     if (!response.ok || !isObject(data) || data.ok !== true) {
       throw new Error(isObject(data) && typeof data.error === 'string'
         ? data.error : '操作未完成，请刷新后重试。')

@@ -70,6 +70,8 @@ export type NativeRequest =
   | ApplyRequest
 
 export interface RemoteState {
+  protocolVersion?: number
+  daemonVersion?: string
   transferVersion?: number
   publicConflict?: boolean
   spaces: Space[]
@@ -81,7 +83,7 @@ export interface RemoteState {
 
 export type NativeResponse =
   | { ok: false; error: string }
-  | { ok: true; hostVersion: string }
+  | { ok: true; hostVersion: string; protocolVersion?: number }
   | { ok: true; url: string }
   | { ok: true; status: 'committed' | 'queued'; revision?: number }
   | ({ ok: true } & RemoteState)

@@ -1,7 +1,9 @@
 import { browser } from 'wxt/browser'
+import { isObject, protocolVersion } from '@yopo/protocol'
 import type { NativeRequest, StorageApi, StorageState } from '@yopo/bookmark-core'
 
 const host = 'app.yopo.native'
+let negotiated = false
 
 // Never rename the keys or enable a new namespace on upgrade.
 export const storage: StorageApi = {
@@ -14,7 +16,13 @@ export const storage: StorageApi = {
 
 export async function send(request: NativeRequest): Promise<unknown> {
   try {
-    return await browser.runtime.sendNativeMessage(host,request)
+    // Legacy Hosts preserve every offline apply field verbatim. Do not
+    // change those bodies until we've seen a versioned peer.
+    const message = request.action === 'apply' && !negotiated ? request : {...request, protocolVersion}
+    const result:unknown = await browser.runtime.sendNativeMessage(host,message)
+    if (isObject(result) && ['state','hostInfo'].includes(request.action))
+      negotiated = result.protocolVersion === protocolVersion
+    return result
   } catch {
     throw new Error('本地服务未连接。请检查 Yopo 是否已安装并注册到此浏览器。')
   }
@@ -40,7 +48,7 @@ export function nativeWatcher(schedule: () => void) {
     if (paused || !binding || typeof revision !== 'number' || !Number.isSafeInteger(revision) || watcher) return
     const port = browser.runtime.connectNative(host)
     watcher = port
-    const request = () => port.postMessage({action:'watch',revision,wake:false} satisfies NativeRequest)
+    const request = () => port.postMessage({action:'watch',revision,wake:false,protocolVersion})
     port.onDisconnect.addListener(() => {
       void browser.runtime.lastError
       if (watcher === port) watcher = undefined

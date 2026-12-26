@@ -2,6 +2,13 @@ import type { NodeRecord, Space } from './library.ts'
 import type { RemoteState } from './native.ts'
 import type { CommandResult, LinkCheck, LinkReport, PreviewCommand, PreviewResult, SyncConfig, WebState } from './web.ts'
 
+export const protocolVersion = 1
+
+export function requireCompatible(value:unknown) {
+  if (isObject(value) && value.protocolVersion !== undefined && value.protocolVersion !== protocolVersion)
+    throw new Error('本机协议不兼容，未提交改动。请升级 Yopo，保留现有队列和备份。')
+}
+
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -23,6 +30,8 @@ function isNode(value: unknown): value is NodeRecord {
 
 export function isRemoteState(value: unknown): value is RemoteState {
   return isObject(value) && Number.isSafeInteger(value.revision) &&
+    (value.protocolVersion === undefined || value.protocolVersion === protocolVersion) &&
+    (value.daemonVersion === undefined || typeof value.daemonVersion === 'string') &&
     (value.transferVersion === undefined || Number.isSafeInteger(value.transferVersion)) &&
     (value.publicConflict === undefined || typeof value.publicConflict === 'boolean') &&
     Array.isArray(value.spaces) && value.spaces.every(isSpace) &&

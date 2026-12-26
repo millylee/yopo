@@ -81,6 +81,17 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":false,"error":"拒绝未授权请求"}),
         ));
     }
+    // 0.4 and 0.5 predate the protocol header. Explicitly incompatible
+    // requests must fail before parsing or executing any write.
+    if h.get("x-yopo-protocol")
+        .is_some_and(|v| v != crate::PROTOCOL_VERSION.to_string().as_str())
+    {
+        return Ok(answer(
+            StatusCode::CONFLICT,
+            json!({"ok":false,
+            "protocolVersion":crate::PROTOCOL_VERSION,"error":"本机协议不兼容，未写入。请升级 Yopo。"}),
+        ));
+    }
     let msg: Value = if req.method() == "GET" && path == "/api/state" {
         json!({"action":"state"})
     } else {
@@ -153,6 +164,10 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         }
         _ => bail!("未知操作"),
     };
+    if msg["action"] == "state" || msg["action"] == "open" {
+        v["protocolVersion"] = json!(crate::PROTOCOL_VERSION);
+        v["daemonVersion"] = json!(env!("CARGO_PKG_VERSION"));
+    }
     if msg["action"] == "state" && !ipc {
         let (locale, paused) = app.preferences()?;
         v["locale"] = json!(locale.id());

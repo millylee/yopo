@@ -106,6 +106,7 @@ pub async fn send(dir: &Path, req: &Value) -> Result<Value> {
     let resp = client
         .post(format!("{}/native", session.url()))
         .header("X-Yopo-Host", &session.key)
+        .header("X-Yopo-Protocol", crate::PROTOCOL_VERSION)
         .json(req)
         .send()
         .await?;
@@ -160,13 +161,23 @@ pub async fn wake(dir: &Path) -> Result<Value> {
 }
 
 async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
+    // Negotiation never changes the body of a persisted, idempotent operation.
+    let protocol = req
+        .as_object_mut()
+        .context("消息格式无效")?
+        .remove("protocolVersion");
     let wake_allowed =
         req.as_object_mut().context("消息格式无效")?.remove("wake") != Some(json!(false));
     let action = req["action"].as_str().unwrap_or_default();
     // The setup check only proves that the browser can launch this Host.
     // Never wake the daemon, read the library, or trigger a sync for it.
     if action == "hostInfo" {
-        return Ok(json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION")}));
+        return Ok(json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION"),
+            "protocolVersion":crate::PROTOCOL_VERSION}));
+    }
+    if protocol.is_some_and(|p| p != crate::PROTOCOL_VERSION) {
+        return Ok(json!({"ok":false,"protocolVersion":crate::PROTOCOL_VERSION,
+            "error":"扩展与本机程序协议不兼容，未提交改动。请先升级并核对备份。"}));
     }
     ensure!(
         matches!(action, "state" | "open" | "apply" | "backup" | "watch"),

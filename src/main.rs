@@ -20,6 +20,9 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+// Wire compatibility is independent of browser store release numbers.
+pub const PROTOCOL_VERSION: u32 = 1;
+
 #[derive(Serialize, Deserialize)]
 pub struct Session {
     port: u16,
