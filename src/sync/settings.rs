@@ -23,6 +23,7 @@ pub fn configure(db: &mut Connection, id: Option<&str>, req: &Value) -> Result<(
     let tx = db.transaction()?;
     if matches!(cfg.kind.as_str(), "local" | "inherit") {
         if let Some(id) = id {
+            super::review::track_detach(&tx, id, &cfg.kind)?;
             let changed = tx.execute(
                 "UPDATE sync SET kind=?1,endpoint='',username='',bucket='',region='',secret=X'',
                 base=NULL,dirty=1,last_sync=NULL,error=NULL,conflict_tag=NULL
@@ -61,6 +62,7 @@ pub fn configure(db: &mut Connection, id: Option<&str>, req: &Value) -> Result<(
         remote::validate(&cfg, id.unwrap_or(LIBRARY_KEY))?;
         let secret = super::protect(cfg.password.as_bytes(), true)?;
         if let Some(id) = id {
+            tx.execute("DELETE FROM detached_copies WHERE space_id=?", [id])?;
             ensure!(
                 tx.execute(
                     "UPDATE sync SET kind=?2,endpoint=?3,username=?4,bucket=?5,region=?6,secret=?7,
@@ -97,6 +99,7 @@ pub fn configure(db: &mut Connection, id: Option<&str>, req: &Value) -> Result<(
 
 fn clear_inherited(db: &Connection) -> Result<()> {
     db.execute("UPDATE sync SET base=NULL,last_sync=NULL,dirty=1,error=NULL,conflict_tag=NULL WHERE kind='inherit'",[])?;
+    db.execute("DELETE FROM detached_copies", [])?;
     Ok(())
 }
 

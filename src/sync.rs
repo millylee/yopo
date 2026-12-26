@@ -51,6 +51,7 @@ fn protect(_bytes: &[u8], _encrypt: bool) -> Result<Vec<u8>> {
     bail!("暂仅在 Windows 上启用凭据保护与远端配置")
 }
 
+mod review;
 mod settings;
 mod transfers;
 
@@ -151,6 +152,19 @@ pub async fn handle(app: &App, req: &Value) -> Result<Value> {
         }
     };
     let _guard = app.sync_lock.lock().await;
+    ensure!(
+        matches!(
+            req["action"].as_str(),
+            Some("configure" | "configureDefault")
+        ) || !app.cloud_paused()?,
+        "云端同步已暂停，请先继续同步"
+    );
+    if matches!(
+        req["action"].as_str(),
+        Some("previewRemoteCopy" | "removeRemoteCopy")
+    ) {
+        return review::detached(app, req, requested.context("请选择空间")?).await;
+    }
     if req["action"] == "prepareNutstore" {
         let (cfg, last) = settings::load(&*app.db()?, None)?;
         ensure!(last.is_none(), "已有同步记录，请手动核对后更改路径");
@@ -179,6 +193,9 @@ pub async fn handle(app: &App, req: &Value) -> Result<Value> {
         }
         custom => custom,
     };
+    if req["action"] == "previewConflict" {
+        return review::preview_conflict(app, target, requested.context("请选择空间")?).await;
+    }
     let result = exchange(app, target, req).await;
     if let Err(e) = &result {
         if let Some(id) = target {
@@ -312,6 +329,7 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
                 match resolve {
                     Some("local") => choose(&local, other),
                     Some("remote") => from_remote,
+                    Some("items") => review::choose_items(&local, other, req)?,
                     _ => bail!("无效的冲突选项"),
                 }
             }

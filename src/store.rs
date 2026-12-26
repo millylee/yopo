@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
 use uuid::Uuid;
+mod retention;
+pub use retention::{maintenance, prune_due};
 
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -99,7 +101,7 @@ impl Library {
             params![id, now(), reason, serde_json::to_string(self)?],
         )?;
         db.execute(
-            "DELETE FROM snapshots WHERE reason!='手动备份' AND rowid NOT IN
+            "DELETE FROM snapshots WHERE (SELECT days FROM retention WHERE id=1)=0 AND reason!='手动备份' AND rowid NOT IN
              (SELECT rowid FROM snapshots WHERE reason!='手动备份' ORDER BY rowid DESC LIMIT 30)",
             [],
         )?;
@@ -215,6 +217,7 @@ pub fn state(db: &Connection, request: &Value, native: bool) -> Result<Value> {
     result["nodes"] = json!(nodes);
     result["nextOffset"] = json!((end < lib.nodes.len()).then_some(end));
     if !native {
+        result["retention"] = json!({"days":retention::days(db)?});
         let snapshots = db
             .prepare("SELECT id,created_at,reason FROM snapshots ORDER BY rowid DESC")?
             .query_map([], |r| {
@@ -279,6 +282,24 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
         return state(db, req, native);
     }
     ensure!(!native || action == "apply", "扩展不允许此操作");
+    if action == "previewRestore" {
+        let before = Library::load(db)?;
+        let restored = restore_plan(db, req, &before)?;
+        let changes: Vec<_> = restored
+            .nodes
+            .values()
+            .filter(|node| before.nodes.get(&node.id) != Some(node))
+            .map(|node| json!({"id":node.id,"before":before.nodes.get(&node.id),"after":node}))
+            .collect();
+        let spaces: Vec<_> = restored
+            .spaces
+            .iter()
+            .zip(&before.spaces)
+            .filter(|(after, old)| after != old)
+            .map(|(after, old)| json!({"id":old.id,"before":old.name,"after":after.name}))
+            .collect();
+        return Ok(json!({"ok":true,"revision":revision(db)?,"changes":changes,"spaces":spaces}));
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut id = uuid();
     let mut client = "web".to_owned();
@@ -298,10 +319,12 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
             )
             .optional()?
         {
-            ensure!(
-                serde_json::from_str::<Value>(&body)? == *req,
-                "操作 ID 重复且内容不同"
-            );
+            let matches = if body.is_empty() {
+                retention::matches_receipt(&tx, &id, req)?
+            } else {
+                serde_json::from_str::<Value>(&body)? == *req
+            };
+            ensure!(matches, "操作 ID 重复且内容不同");
             return Ok(json!({"ok":true,"status":"committed","revision":rev}));
         }
     }
@@ -371,35 +394,8 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
                 req["revision"].as_i64() == Some(revision(&tx)?),
                 "数据已变化，请刷新后重试"
             );
-            let raw: String = tx
-                .query_row(
-                    "SELECT body FROM snapshots WHERE id=?",
-                    [req["snapshotId"].as_str().context("缺少快照 ID")?],
-                    |r| r.get(0),
-                )
-                .context("快照不存在")?;
-            let saved: Library = serde_json::from_str(&raw)?;
+            lib = restore_plan(&tx, req, &old)?;
             old.backup(&tx, "恢复快照前")?;
-            // Keep newer spaces and turn later additions into recoverable tombstones.
-            for s in saved.spaces {
-                if let Some(current) = lib.spaces.iter_mut().find(|x| x.id == s.id) {
-                    *current = s;
-                }
-            }
-            let at = now();
-            for n in lib.nodes.values_mut() {
-                if !saved.nodes.contains_key(&n.id) {
-                    n.deleted_at.get_or_insert(at);
-                    if n.parent_id
-                        .as_ref()
-                        .and_then(|id| saved.nodes.get(id))
-                        .is_some_and(|p| p.space_id != n.space_id)
-                    {
-                        n.parent_id = None;
-                    }
-                }
-            }
-            lib.nodes.extend(saved.nodes);
         }
         _ => bail!("不支持此操作"),
     }
@@ -419,6 +415,48 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
     let rev = revision(&tx)?;
     tx.commit()?;
     Ok(json!({"ok":true,"status":"committed","revision":rev}))
+}
+
+// Preview and apply use exactly the same tree transformation. The preview
+// never inserts a backup or increments the revision; apply rechecks both
+// the snapshot identity and the caller's revision in the write transaction.
+fn restore_plan(db: &Connection, req: &Value, old: &Library) -> Result<Library> {
+    let raw: String = db
+        .query_row(
+            "SELECT body FROM snapshots WHERE id=?",
+            [req["snapshotId"].as_str().context("缺少快照 ID")?],
+            |r| r.get(0),
+        )
+        .context("快照不存在")?;
+    let saved: Library = serde_json::from_str(&raw)?;
+    let mut lib = old.clone();
+    for s in saved.spaces {
+        if let Some(current) = lib.spaces.iter_mut().find(|x| x.id == s.id) {
+            *current = s;
+        }
+    }
+    // Keep newer spaces. Additions made after the snapshot go to trash.
+    let at = now();
+    for n in lib.nodes.values_mut() {
+        if let Some(replacement) = saved.nodes.get(&n.id) {
+            ensure!(replacement.kind == n.kind, "快照与当前节点类型冲突");
+            if replacement.space_id != n.space_id {
+                check_destination(db, &n.space_id, &replacement.space_id)?;
+            }
+        } else {
+            n.deleted_at.get_or_insert(at);
+            if n.parent_id
+                .as_ref()
+                .and_then(|id| saved.nodes.get(id))
+                .is_some_and(|p| p.space_id != n.space_id)
+            {
+                n.parent_id = None;
+            }
+        }
+    }
+    lib.nodes.extend(saved.nodes);
+    validate(&lib.nodes, &lib.spaces)?;
+    Ok(lib)
 }
 
 // One library PUT can move objects atomically. Separate providers, and

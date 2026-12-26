@@ -14,6 +14,18 @@ CREATE TABLE IF NOT EXISTS operations(
  created_at INTEGER NOT NULL,body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,reason TEXT NOT NULL,body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS retention(
+ id INTEGER PRIMARY KEY CHECK(id=1),days INTEGER NOT NULL DEFAULT 0,last_run INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO retention(id) VALUES(1);
+-- A compacted receipt still owns its original operation ID and revision.
+CREATE TABLE IF NOT EXISTS operation_receipts(
+ id TEXT PRIMARY KEY REFERENCES operations(id),digest BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS detached_copies(
+ space_id TEXT PRIMARY KEY REFERENCES spaces(id),origin_tag TEXT NOT NULL,
+ snapshot_tag TEXT NOT NULL,last_sync INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync(
  space_id TEXT PRIMARY KEY REFERENCES spaces(id),kind TEXT NOT NULL,endpoint TEXT NOT NULL,
  username TEXT NOT NULL,bucket TEXT NOT NULL,region TEXT NOT NULL,secret BLOB NOT NULL,

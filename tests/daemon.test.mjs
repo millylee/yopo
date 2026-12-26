@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
@@ -849,3 +849,181 @@ test('Firefox native messaging accepts only the Yopo manifest path and exact Gec
     assert.equal(rejected.stdout.length,0)
   }
 })
+
+test('restore preview describes exactly the reversible changes and never writes',async t=>{
+  const a=profile(t)
+  await a.start()
+  const n=bookmark('before')
+  await a.send(batch(change(n)))
+  await a.send({action:'snapshot'})
+  const snapshotId=(await a.send()).snapshots[0].id
+  const edited={...n,title:'After',url:'https://after.test/'}
+  await a.send(batch(change(edited,n),change(bookmark('new'))))
+  await a.send({action:'space',space:{id:'work',name:'Office'}})
+  const first=await a.send()
+  const preview=await a.send({action:'previewRestore',snapshotId})
+  assert.deepEqual(await a.send(),first)
+  assert.equal(preview.revision,first.revision)
+  assert.deepEqual(preview.spaces,[{id:'work',before:'Office',after:'工作'}])
+  assert.deepEqual(preview.changes.find(x=>x.id===n.id),{id:n.id,before:edited,after:n})
+  assert(preview.changes.find(x=>x.id==='new').after.deletedAt>0)
+  assert.equal(a.native({action:'previewRestore',snapshotId}).ok,false)
+  await a.send({action:'snapshot'})
+  assert.equal((await a.request({action:'restore',snapshotId,revision:preview.revision})).ok,false)
+  const next=await a.send({action:'previewRestore',snapshotId})
+  await a.send({action:'restore',snapshotId,revision:next.revision})
+  const after=await a.send()
+  assert.deepEqual(after.nodes.find(x=>x.id===n.id),n)
+  assert(after.nodes.find(x=>x.id==='new').deletedAt>0)
+  assert.equal(after.spaces.find(s=>s.id==='work').name,'工作')
+})
+
+test('retention prunes only recognized switch backups, retains receipts and forbids stale or implicit cleanup',async t=>{
+  const a=profile(t)
+  await a.start()
+  const first=batch(change(bookmark('older')))
+  await a.send(first)
+  await a.send({action:'snapshot'})
+  const manual=(await a.send()).snapshots[0]
+  await a.send(batch(change({...bookmark('older'),deletedAt:123},bookmark('older'))))
+  await a.send({action:'restore',snapshotId:manual.id,revision:(await a.send()).revision})
+  const revision=(await a.send()).revision
+  await a.stop()
+  const { DatabaseSync }=await import('node:sqlite')
+  const db=new DatabaseSync(join(a.dir,'yopo.db'))
+  db.exec('UPDATE snapshots SET created_at=123; UPDATE operations SET created_at=123')
+  db.close()
+  const dir=join(a.dir,'native-backups')
+  mkdirSync(dir,{recursive:true})
+  const addBackup=(timestamp,reason='switch',clientId='profile1',mismatch=false)=>{
+    const id=crypto.randomUUID()
+    const path=join(dir,timestamp+'-'+reason+'-'+id+'.json')
+    writeFileSync(path,JSON.stringify({action:'backup',clientId,id:mismatch?'other':id,reason,
+      backup:{before:[],binding:{clientId}}}))
+    return path
+  }
+  const oldest=addBackup(123)
+  const newest=addBackup(321)
+  const initial=addBackup(100,'initial')
+  const other=addBackup(111,'switch','profile2')
+  const unrelated=addBackup(99,'switch','profile1',true)
+  await a.start()
+  const noop=await a.send({action:'previewCleanup',days:0})
+  assert.equal(noop.operations+noop.snapshots+noop.backups,0)
+  const preview=await a.send({action:'previewCleanup',days:30})
+  assert.equal(preview.revision,revision)
+  assert.equal(preview.operations,4)
+  assert.equal(preview.snapshots,1)
+  assert.equal(preview.backups,1)
+  const cmd={action:'cleanup',revision,token:preview.token,days:30}
+  assert.equal((await a.request(cmd)).ok,false)
+  assert.equal((await a.request({...cmd,confirmed:true,days:7})).ok,false)
+  assert.equal((await a.request({...cmd,confirmed:true,revision:revision-1})).ok,false)
+  assert(existsSync(oldest))
+  await a.send({...cmd,confirmed:true})
+  for(const path of [initial,newest,unrelated,other]) assert(existsSync(path))
+  assert(!existsSync(oldest))
+  const final=await a.send()
+  assert.equal(final.revision,revision)
+  assert.equal(final.retention.days,30)
+  assert.equal(final.snapshots.length,2)
+  assert(final.snapshots.find(s=>s.id===manual.id))
+  assert.equal((await a.send(first)).revision,1)
+  assert.equal((await a.request({...first,clientId:'hijacked'})).ok,false)
+  assert.equal((await a.send()).revision,revision)
+  await a.stop()
+  await a.start()
+  assert.equal((await a.send()).retention.days,30)
+  assert.equal((await a.send(first)).revision,1)
+  assert.equal((await a.send(batch(change(bookmark('later'))))).revision,revision+1)
+})
+
+test('item-level review preserves both backups, rejects partial, stale and inconsistent selections',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
+    await a.start()
+    await b.start()
+    const initial=[bookmark('x'),bookmark('y')]
+    await a.send(batch(...initial.map(n=>change(n))))
+    for(const p of [a,b]){await p.send(config);await p.send(syncDefault)}
+    const folder={...bookmark('folder'),type:'folder',url:''}
+    const child={...bookmark('child'),parentId:folder.id}
+    await a.send(batch(...initial.map(n=>change({...n,title:'Remote '+n.id},n)),change(folder),change(child)))
+    await b.send(batch(...initial.map(n=>change({...n,title:'Local '+n.id},n))))
+    await a.send(syncDefault)
+    await b.send(syncDefault)
+    const local=await b.send()
+    const before=files.get(libraryPath('webdav')).value
+    const preview=await b.send({action:'previewConflict',spaceId:'work'})
+    assert.equal(preview.items.length,4)
+    assert.equal(preview.items.find(n=>n.id==='child').local,null)
+    assert.equal(preview.items.find(n=>n.id==='x').remote.title,'Remote x')
+    const choices={folder:'remote',child:'remote',x:'local',y:'remote'}
+    const command={action:'sync',spaceId:'work',resolve:'items',nameChoice:'local',choices,
+      revision:preview.revision,tag:preview.tag}
+    for(const update of [{tag:'stale'},{revision:preview.revision-1},{choices:{}},
+      {choices:{...choices,folder:'local'}},{choices:{...choices,x:'bad'}}]){
+      assert.equal((await b.request({...command,...update})).ok,false)
+      assert.equal(files.get(libraryPath('webdav')).value,before)
+      assert.deepEqual((await b.send()).nodes,local.nodes)
+    }
+    await b.send(command)
+    const result=await b.send()
+    assert.equal(result.nodes.find(n=>n.id==='x').title,'Local x')
+    assert.equal(result.nodes.find(n=>n.id==='y').title,'Remote y')
+    assert.equal(result.nodes.find(n=>n.id==='child').parentId,'folder')
+    assert(result.snapshots.some(s=>s.reason==='解决冲突前 · 本机'))
+    assert(result.snapshots.some(s=>s.reason==='解决冲突前 · 远端'))
+    assert(!syncRow(result,'work').conflict)
+    assert.equal((await b.request(command)).ok,false)
+    await a.send(syncDefault)
+    assert.deepEqual((await a.send()).nodes,result.nodes)
+  })
+
+for(const kind of ['webdav','s3']){
+  test(kind+' detaching is non-destructive; cleanup requires matching cloud copy, token and opt-in',
+    {skip:process.platform!=='win32'},async t=>{
+      const {url,files}=await mockStorage(t)
+      const a=profile(t),config=defaultConfig(kind,url)
+      await a.start()
+      const local=bookmark('personal','home'),other=bookmark('business')
+      await a.send(batch(change(local),change(other)))
+      await a.send(config)
+      await a.send(syncDefault)
+      const query={action:'previewRemoteCopy',spaceId:'home'}
+      assert.equal((await a.request(query)).ok,false)
+      await a.send({action:'configure',kind:'local',spaceId:'home'})
+      await a.send(syncDefault)
+      const before=readLibrary(files,kind)
+      assert.deepEqual(before.home.nodes.personal,local)
+      const preview=await a.send(query)
+      assert(preview.exists&&preview.canRemove&&preview.lastSync)
+      assert.deepEqual(preview.nodes,[local])
+      assert(!JSON.stringify(preview).includes(config.password))
+      const cmd={action:'removeRemoteCopy',spaceId:'home',revision:preview.revision,token:preview.token}
+      assert.equal((await a.request(cmd)).ok,false)
+      assert.equal((await a.request({...cmd,confirmed:true,spaceId:'public'})).ok,false)
+      const file=files.get(libraryPath(kind))
+      file.tag='"new-tag"'
+      assert.equal((await a.request({...cmd,confirmed:true})).ok,false)
+      const original=file.value
+      const changed=JSON.parse(file.value)
+      changed.spaces.home.nodes.personal.title='updated elsewhere'
+      file.value=JSON.stringify(changed)
+      assert(!(await a.send(query)).canRemove)
+      assert.equal((await a.request({...cmd,confirmed:true})).ok,false)
+      file.value=original
+      const fresh=await a.send(query)
+      await a.send({...cmd,token:fresh.token,confirmed:true})
+      assert.equal((await a.send(query)).exists,false)
+      await a.send(syncDefault)
+      const after=readLibrary(files,kind)
+      assert(!after.home)
+      assert.deepEqual(after.work,before.work)
+      assert.deepEqual(after.public,before.public)
+      const state=await a.send()
+      assert.deepEqual(state.nodes.find(n=>n.id==='personal'),local)
+      assert(state.snapshots.some(s=>s.reason==='清理远端副本前'))
+    })
+}

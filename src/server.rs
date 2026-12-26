@@ -122,7 +122,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             native::backup(&app.dir, &msg)?;
             json!({"ok":true})
         }
-        "configure" | "sync" | "configureDefault" | "syncDefault" | "prepareNutstore" if !ipc => {
+        "preferences" if !ipc => app.update_preferences(&msg)?,
+        "previewRestore" if !ipc => store::command(&mut *app.db()?, &msg, false)?,
+        "previewCleanup" | "cleanup" if !ipc => store::maintenance(&app, &msg)?,
+        "configure" | "sync" | "configureDefault" | "syncDefault" | "prepareNutstore"
+        | "previewConflict" | "previewRemoteCopy" | "removeRemoteCopy"
+            if !ipc =>
+        {
             let response = sync::handle(&app, &msg).await?;
             if msg["action"] == "configureDefault"
                 || msg["action"] == "prepareNutstore"
@@ -131,6 +137,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
                 app.sync_requested.notify_one();
             }
             response
+        }
+        "spacePrefs" if !ipc => {
+            let result = store::command(&mut *app.db()?, &msg, false)?;
+            app.changed.notify_waiters();
+            result
         }
         "state" | "apply" | "restore" | "snapshot" | "space" => {
             let result = store::command(&mut *app.db()?, &msg, ipc)?;
@@ -141,6 +152,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         }
         _ => bail!("未知操作"),
     };
+    if msg["action"] == "state" && !ipc {
+        let (locale, paused) = app.preferences()?;
+        v["locale"] = json!(locale.id());
+        v["syncPaused"] = json!(paused);
+    }
     if ipc {
         v["url"] = json!(app.session.url())
     }
@@ -158,6 +174,12 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) -> Result<()> {
             }
             if let Err(e) = native::drain(&bg) {
                 eprintln!("Inbox: {e}");
+            }
+            if let Err(e) = store::prune_due(&bg) {
+                eprintln!("Cleanup: {e}");
+            }
+            if !matches!(bg.cloud_paused(), Ok(false)) {
+                continue;
             }
             if let Ok(ids) = sync::due(&bg) {
                 for id in ids {

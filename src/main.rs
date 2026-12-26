@@ -1,5 +1,6 @@
 mod model;
 mod native;
+mod preferences;
 mod remote;
 mod server;
 mod store;
@@ -40,9 +41,11 @@ impl App {
         self.db.lock().map_err(|_| anyhow::anyhow!("数据库锁异常"))
     }
     fn new(dir: &Path, port: u16) -> Result<Self> {
+        let db = store::open(dir)?;
+        preferences::init(&db)?;
         Ok(Self {
             dir: dir.to_path_buf(),
-            db: Mutex::new(store::open(dir)?),
+            db: Mutex::new(db),
             sync_lock: tokio::sync::Mutex::new(()),
             session: Session {
                 port,
