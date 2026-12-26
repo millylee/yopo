@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Bridge} from '../src/index.ts'
-import {findNode,roots} from '../src/index.ts'
+import {findNode,roots,safeUrl} from '../src/index.ts'
 
 const clone=x=>JSON.parse(JSON.stringify(x))
 const folder=(id,title,children=[])=>({id,title,syncing:false,children})
@@ -986,6 +986,50 @@ test('upgrade keeps fixed items private; selecting in reverse never reverses the
   assert.deepEqual(h.local.available.map(s=>s.id),['work','home'])
   await assert.rejects(h.bridge.attach('public'),/无需/)
 })
+
+test('bookmark URL validation permits HTTP(S) userinfo, but rejects unsafe schemes and missing hosts',()=>{
+  for(const url of ['http://tester@localhost:8000/','https://test:pass@example.test/','https://:pass@example.test/']){
+    assert.equal(safeUrl(url),true)
+  }
+  for(const url of ['javascript:alert(1)','file:///local','data:text/html,test','ftp://test:pass@example.test/','https://user:pass@','not a URL']){
+    assert.equal(safeUrl(url),false)
+  }
+})
+
+for(const [browser,make] of [['Chromium',harness],['Firefox',firefox]]){
+  test(browser+' adopts all 78 bookmarks in a legacy folder with HTTP userinfo and switches to an empty space',async()=>{
+    const h=upgrade(make())
+    h.db.nodes=[]
+    h.bar.children=[]
+    const dir=await h.api.create({parentId:h.bar.id,title:'Test sites'})
+    const urls=Array.from({length:78},(_,i)=>i===3
+      ? 'http://demo:p%40ss@localhost:8123/test?x=1#part'
+      : 'https://example.test/page/'+i)
+    for(const [i,url] of urls.entries())await h.api.create({parentId:dir.id,title:'Site '+i,url})
+    await pins(h)
+    assert.deepEqual(h.local.binding.fixed,[dir.id])
+    const before=clone(h.tree)
+    const preview=await plan(h,'work','Test sites')
+    assert.deepEqual([preview.fromFixed,preview.folders,preview.bookmarks],[1,1,78])
+    assert.deepEqual(h.db.nodes,[])
+    h.calls.length=0
+    await h.bridge.applyMove(preview.token,true)
+    assert.deepEqual(h.local.binding.fixed,[])
+    assert.equal(h.db.nodes.length,79)
+    const root=h.db.nodes.find(n=>n.parentId===null)
+    assert.equal(root.type,'folder')
+    assert(h.db.nodes.every(n=>n.spaceId==='work'&&n.deletedAt===null))
+    const leaves=h.db.nodes.filter(n=>n.parentId===root.id).sort((a,b)=>a.sort-b.sort)
+    assert.deepEqual(leaves.map(n=>n.url),urls)
+    await h.bridge.switchTo('home')
+    assert.deepEqual(h.bar.children,[])
+    await h.boot().switchTo('work')
+    await h.bridge.sync()
+    assert.deepEqual(h.tree,before)
+    assert.deepEqual(h.calls,['move','move'])
+    assert.equal(h.db.applied.length,1)
+  })
+}
 
 test('one batch preserves 750 roots and 1250 links including intentional repeated URLs',async()=>{
   const h=upgrade(harness())

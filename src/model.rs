@@ -67,12 +67,11 @@ pub fn validate(tree: &Tree, spaces: &[Space]) -> Result<()> {
             "bookmark" => {
                 ensure!(n.url.len() <= 16384, "网址过长");
                 let u = url::Url::parse(&n.url).context("无法识别网址")?;
+                // Bookmark URLs are opaque user content. Provider endpoints
+                // have their own stricter validation in remote.rs.
                 ensure!(
-                    matches!(u.scheme(), "http" | "https")
-                        && u.username().is_empty()
-                        && u.password().is_none()
-                        && u.has_host(),
-                    "仅支持不含登录信息的 HTTP(S) 网址"
+                    matches!(u.scheme(), "http" | "https") && u.has_host(),
+                    "仅支持有效的 HTTP(S) 网址"
                 );
             }
             "folder" => ensure!(n.url.is_empty(), "文件夹不能带网址"),

@@ -320,6 +320,34 @@ function readLibrary(files,kind='webdav'){
   return library.spaces
 }
 
+test('bookmark userinfo survives native transfer, restart and WebDAV sync, without relaxing endpoint rules',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), b=profile(t)
+    const config=defaultConfig('webdav',url)
+    await a.start()
+    await b.start()
+    const invalid=await a.request({...config,endpoint:url.replace('://','://fixture:fake@')+'/dav'})
+    assert.equal(invalid.ok,false)
+    assert.equal(files.size,0)
+    const folder={...bookmark('tests'),type:'folder',url:''}
+    const link={...bookmark('local-test'),parentId:folder.id,url:'http://qa:p%40ss%3Aword@localhost:8080/tools?a=1#test'}
+    const msg=transfer((await a.send()).revision,change(folder),change(link))
+    assert.equal(a.native(msg).status,'committed')
+    await a.stop()
+    await a.start()
+    await a.send(config)
+    await a.send(syncDefault)
+    assert.deepEqual(readLibrary(files).work.nodes[link.id],link)
+    await b.send(config)
+    await b.send(syncDefault)
+    assert.deepEqual(b.native({action:'state'}).nodes.find(n=>n.id===link.id),link)
+    for(const value of ['https://test:dummy@','ftp://test:dummy@example.org/','javascript:alert(1)']){
+      assert.equal((await b.request(batch(change({...bookmark('bad-url'),url:value})))).ok,false)
+    }
+    assert.equal((await b.send()).nodes.length,2)
+  })
+
 test('only a shared library with public upgrades to v2 and fences out v1 writers',
   {skip:process.platform!=='win32'},async t=>{
     const {url,files}=await mockStorage(t)
