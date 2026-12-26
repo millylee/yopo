@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { NodeRecord, Space, WebCommand, WebState } from '@yopo/protocol'
+import type { NodeRecord, SnapshotInfo, Space, WebCommand, WebState } from '@yopo/protocol'
 import type { Index, Layout, Page, Route } from './library'
 import type { useLibrary } from './useLibrary'
 
@@ -8,6 +8,9 @@ export type Editor =
   | { kind: 'node'; type: NodeRecord['type']; before?: NodeRecord; spaceId: string; parentId: string | null }
   | { kind: 'storage'; space?: Space }
   | { kind: 'transfer'; ids: string[] }
+  | { kind: 'restore'; snapshot: SnapshotInfo }
+  | { kind: 'cleanup'; days: number }
+  | { kind: 'conflict' | 'remoteCopy'; space: Space }
   | { kind: 'confirm'; title: string; message: string; submit: string; command: WebCommand; success: string }
 
 export type Menu = { node: NodeRecord; anchor: HTMLButtonElement }

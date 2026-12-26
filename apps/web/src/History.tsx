@@ -8,6 +8,7 @@ export function History() {
   const { data, edit, run, limit } = useWorkspace()
   const { snapshots } = data
   function restore(snapshot: SnapshotInfo) {
+    if (data.retention) return edit({kind:'restore',snapshot})
     edit({
       kind: 'confirm', title: '恢复整个书签库？', submit: '恢复快照',
       message: '所有空间的书签将恢复到 ' + formatTime(snapshot.createdAt) +
@@ -19,6 +20,9 @@ export function History() {
   return (
     <>
       <Heading title="历史快照">
+        {data.retention && <Button data-act="retention" onClick={() => edit({ kind: 'cleanup', days: data.retention!.days })}>
+          备份与清理
+        </Button>}
         <Button data-act="snapshot" onClick={() => run({ action: 'snapshot' }, '已创建本地快照')}>
           <Icon name="plus" />创建快照
         </Button>

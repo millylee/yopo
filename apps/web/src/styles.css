@@ -296,3 +296,19 @@ details[open] summary { margin-bottom: 10px }
   form { padding: 18px }
   dialog input, dialog select { font-size: 16px }
 }
+
+#modal:has(.diff-grid) { width: 780px }
+.diff-grid { min-width: 0; display: grid; gap: 10px; grid-template-columns: minmax(0,1fr) }
+.diff-summary { padding: 10px 14px; color: var(--accent); border-radius: 10px; background: var(--selected) }
+.diff-list { max-height: min(42vh,440px); overflow: auto; display: grid; gap: 10px; padding: 3px; grid-template-columns: minmax(0,1fr) }
+.diff-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+.diff-pair > * { display: block; padding: 12px; background: var(--surface); border-radius: 12px; white-space: normal; text-align: start; overflow-wrap:anywhere }
+.diff-pair > button[aria-pressed=true] { background: var(--selected); border-color: var(--accent) }
+.diff-pair b { display: block; color: var(--accent); font-size: 12px; margin-bottom: 5px }
+.diff-record { display: grid; gap: 3px; font-size: 13px }
+.diff-record small { font-size: 12px }
+.diff-grid>.row { flex-wrap: wrap }
+@media (max-width: 550px) {
+  .diff-pair { grid-template-columns: minmax(0,1fr); gap: 4px; margin-bottom: 8px }
+  .diff-grid button { white-space: normal }
+}

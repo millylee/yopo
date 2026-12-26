@@ -1,6 +1,6 @@
 import type { NodeRecord, Space } from './library.ts'
 import type { RemoteState } from './native.ts'
-import type { CommandResult, SyncConfig, WebState } from './web.ts'
+import type { CommandResult, PreviewCommand, PreviewResult, SyncConfig, WebState } from './web.ts'
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,12 +39,41 @@ function isConfig(value: unknown): value is SyncConfig {
 
 export function isWebState(value: unknown): value is WebState {
   return isObject(value) && value.ok === true && isRemoteState(value) && value.nextOffset == null &&
+    (value.retention === undefined || (isObject(value.retention) && Number.isSafeInteger(value.retention.days))) &&
     isConfig(value.defaultSync) && Array.isArray(value.sync) &&
     value.sync.every(s => isObject(s) && typeof s.spaceId === 'string' &&
       ['inherit','custom','local'].some(mode => s.mode === mode) &&
       typeof s.conflict === 'boolean' && isConfig(s)) &&
     Array.isArray(value.snapshots) && value.snapshots.every(s => isObject(s) &&
       typeof s.id === 'string' && typeof s.reason === 'string' && Number.isSafeInteger(s.createdAt))
+}
+
+export function isPreviewResult<C extends PreviewCommand>(cmd: C, value: unknown): value is PreviewResult<C> {
+  if (!isObject(value) || value.ok !== true || !Number.isSafeInteger(value.revision)) return false
+  const matches = (item: unknown, id: string) => isNode(item) && item.id === id
+  switch (cmd.action) {
+    case 'previewRestore': return Array.isArray(value.changes) && value.changes.every(c =>
+      isObject(c) && typeof c.id === 'string' && matches(c.after,c.id) &&
+      (c.before === null || matches(c.before,c.id))) &&
+      Array.isArray(value.spaces) && value.spaces.every(s => isObject(s) && typeof s.id === 'string' &&
+        typeof s.before === 'string' && typeof s.after === 'string')
+    case 'previewConflict': return typeof value.tag === 'string' && value.tag.length > 0 &&
+      typeof value.localName === 'string' && typeof value.remoteName === 'string' &&
+      Array.isArray(value.items) && value.items.every(c => isObject(c) && typeof c.id === 'string' &&
+        (c.local === null || matches(c.local,c.id)) && (c.remote === null || matches(c.remote,c.id)) &&
+        (c.local !== null || c.remote !== null)) &&
+      new Set(value.items.map(c => c.id)).size === value.items.length
+    case 'previewCleanup': return value.days === cmd.days && typeof value.token === 'string' &&
+      value.token.length > 0 && [value.backups,value.snapshots,value.operations].every(n =>
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+    case 'previewRemoteCopy': return typeof value.exists === 'boolean' && typeof value.canRemove === 'boolean' &&
+      typeof value.reason === 'string' && typeof value.token === 'string' && (!value.canRemove || (value.exists && !!value.token)) &&
+      typeof value.location === 'string' && typeof value.name === 'string' &&
+      (value.lastSync === null || Number.isSafeInteger(value.lastSync)) &&
+      [value.bookmarks,value.folders,value.trashed].every(n =>
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) &&
+      Array.isArray(value.nodes) && value.nodes.every(n => isNode(n) && n.spaceId === cmd.spaceId)
+  }
 }
 
 export function isCommandResult(value: unknown): value is CommandResult {

@@ -4,6 +4,7 @@ import { Dialog, field } from './common'
 import { apply, bookmarkURL, hasBookmarkUserInfo } from './library'
 import { StorageEditor } from './Storage'
 import { TransferEditor } from './Transfer'
+import { CleanupEditor, ConflictEditor, RemoteCopyEditor, RestoreEditor } from './Recovery'
 import { useWorkspace, type Editor } from './workspace'
 
 function SpaceEditor({ before }: { before?: Space }) {
@@ -117,6 +118,10 @@ export function Editors({ editor }: { editor: Editor }) {
     case 'node': return <NodeEditor editor={editor} />
     case 'storage': return <StorageEditor space={editor.space} />
     case 'transfer': return <TransferEditor ids={editor.ids} />
+    case 'restore': return <RestoreEditor snapshot={editor.snapshot} />
+    case 'cleanup': return <CleanupEditor initial={editor.days} />
+    case 'conflict': return <ConflictEditor space={editor.space} />
+    case 'remoteCopy': return <RemoteCopyEditor space={editor.space} />
     case 'confirm': return (
       <Dialog title={editor.title} save={editor.submit} destructive
         prepare={() => ({ command: editor.command, success: editor.success })}>

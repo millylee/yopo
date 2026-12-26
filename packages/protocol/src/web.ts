@@ -30,6 +30,7 @@ export interface SnapshotInfo {
 }
 
 export interface WebState {
+  retention?: {days: number}
   transferVersion?: number
   publicConflict?: boolean
   ok: true
@@ -40,6 +41,62 @@ export interface WebState {
   sync: SpaceSync[]
   defaultSync: SyncConfig
 }
+
+export type Resolution = 'local' | 'remote'
+
+export interface RestorePreview {
+  ok: true
+  revision: number
+  changes: { id: string; before: NodeRecord | null; after: NodeRecord }[]
+  spaces: { id: string; before: string; after: string }[]
+}
+
+export interface ConflictPreview {
+  ok: true
+  revision: number
+  tag: string
+  localName: string
+  remoteName: string
+  items: { id: string; local: NodeRecord | null; remote: NodeRecord | null }[]
+}
+
+export interface CleanupPreview {
+  ok: true
+  revision: number
+  token: string
+  days: number
+  backups: number
+  operations: number
+  snapshots: number
+}
+
+export interface RemoteCopyPreview {
+  ok: true
+  revision: number
+  token: string
+  exists: boolean
+  canRemove: boolean
+  reason: string
+  location: string
+  lastSync: number | null
+  name: string
+  bookmarks: number
+  folders: number
+  trashed: number
+  nodes: NodeRecord[]
+}
+
+export type PreviewCommand =
+  | { action: 'previewRestore'; snapshotId: string }
+  | { action: 'previewConflict'; spaceId: string }
+  | { action: 'previewCleanup'; days: number }
+  | { action: 'previewRemoteCopy'; spaceId: string }
+
+export type PreviewResult<C extends PreviewCommand> =
+  C extends { action: 'previewRestore' } ? RestorePreview :
+  C extends { action: 'previewConflict' } ? ConflictPreview :
+  C extends { action: 'previewCleanup' } ? CleanupPreview :
+  C extends { action: 'previewRemoteCopy' } ? RemoteCopyPreview : never
 
 export interface Credentials {
   endpoint?: string
@@ -54,12 +111,16 @@ export type WebCommand =
   | { action: 'space'; space: Space; localOnly?: boolean }
   | { action: 'snapshot' }
   | { action: 'restore'; snapshotId: string; revision: number }
+  | { action: 'cleanup'; days: number; revision: number; token: string; confirmed: true }
+  | { action: 'removeRemoteCopy'; spaceId: string; revision: number; token: string; confirmed: true }
   | ({ action: 'configureDefault'; kind: StorageKind } & Credentials)
   | ({ action: 'configure'; spaceId: string; kind: StorageKind | 'inherit' } & Credentials)
   | { action: 'prepareNutstore' }
   | { action: 'syncDefault' }
   | { action: 'sync'; spaceId: string; resolve?: never }
   | { action: 'sync'; spaceId: string; resolve: 'local' | 'remote'; revision: number }
+  | { action: 'sync'; spaceId: string; resolve: 'items'; tag: string; revision: number;
+      nameChoice: Resolution; choices: Record<string, Resolution> }
 
 export interface CommandResult {
   ok: true

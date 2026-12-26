@@ -115,9 +115,14 @@ function SpacePanel({ space }: { space: Space }) {
             <Icon name="reload" />{custom && !cfg.lastSync ? '首次同步' : '立即同步'}
           </Button>}
           {cfg.conflict && <>
+            {data.retention && <Button className="primary" data-act="review-conflict" data-id={space.id}
+              onClick={() => edit({kind:'conflict',space})}>逐项核对</Button>}
             <Button data-act="resolve-local" data-id={space.id} onClick={() => resolve('local')}>采用本地版本</Button>
             <Button data-act="resolve-remote" data-id={space.id} onClick={() => resolve('remote')}>采用远端版本</Button>
           </>}
+          {data.retention && cfg.mode === 'local' && data.defaultSync.kind !== 'local' &&
+            space.id !== index.publicSpace?.id && <Button data-act="remote-copy" data-id={space.id}
+              onClick={() => edit({kind:'remoteCopy',space})}>核对远端副本</Button>}
         </div>
         <div className="inline muted">
           ID · {space.id}

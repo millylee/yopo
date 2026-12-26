@@ -1,15 +1,17 @@
 import {
-  isCommandResult, isObject, isWebState, type CommandResult, type WebCommand, type WebState,
+  isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
+  type PreviewResult, type WebCommand, type WebState,
 } from '@yopo/protocol'
 
 export interface WebClient {
   state(): Promise<WebState>
+  preview<C extends PreviewCommand>(cmd: C): Promise<PreviewResult<C>>
   command(command: WebCommand): Promise<CommandResult>
 }
 
 /** Only the daemon serving the page can receive bookmark and credential writes. */
 export function createWebClient(transport: typeof fetch = globalThis.fetch): WebClient {
-  async function request(command?: WebCommand): Promise<unknown> {
+  async function request(command?: WebCommand | PreviewCommand): Promise<unknown> {
     const headers: Record<string, string> = { 'X-Yopo': '1' }
     if (command) headers['Content-Type'] = 'application/json'
     const options: RequestInit = {
@@ -42,6 +44,11 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
     async state() {
       const data = await request()
       if (!isWebState(data)) throw new Error('书签库数据不完整，请确认本地服务版本。')
+      return data
+    },
+    async preview<C extends PreviewCommand>(command: C): Promise<PreviewResult<C>> {
+      const data = await request(command)
+      if (!isPreviewResult(command,data)) throw new Error('预览数据不完整，请重新核对。')
       return data
     },
     async command(command) {
