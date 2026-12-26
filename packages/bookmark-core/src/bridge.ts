@@ -34,10 +34,12 @@ export class Bridge {
   readonly state: NativeClient['state']
   readonly localMigration: LocalMigration
   private readonly client: NativeClient
+  private readonly beforeCapture: BridgeOptions['beforeCapture']
 
   constructor(options: BridgeOptions) {
     this.storage = options.storage
     this.api = options.api
+    this.beforeCapture = options.beforeCapture
     const client = createNativeClient(options.send)
     this.client = client
     this.native = client.request
@@ -447,6 +449,7 @@ export class Bridge {
         }
       }
     }
+    await this.beforeCapture?.(tree, binding)
     const b = await this.saveCapture(binding, board, { approved }, outbox)
     let index = 0
     while (index < outbox.length) {

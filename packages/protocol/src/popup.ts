@@ -39,8 +39,20 @@ export interface MigrationPreview {
   backupAt: number | null
 }
 
+export interface NativeReview {
+  kind: 'misplaced' | 'drag'
+  token: string
+  items: { title: string; from: string; to: string }[]
+  bookmarks: number
+  folders: number
+  canKeep?: boolean
+  canApply: boolean
+  reason?: string
+}
+
 // Native Host requests and the worker's internal queue never pass through the popup.
 export interface Status {
+  review?: NativeReview;
   active?: string;
   scope: Scope;
   spaces?: Space[];
@@ -66,6 +78,7 @@ export interface BindRequest extends BindOptions {
 }
 
 export type PopupRequest =
+  | { cmd: 'resolveNative'; token: string; choice: 'apply' | 'keep'; confirmed: true }
   | { cmd: 'checkHost' }
   | { cmd: 'status' }
   | { cmd: 'open' }

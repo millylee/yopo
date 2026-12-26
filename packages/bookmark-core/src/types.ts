@@ -223,5 +223,6 @@ export interface StorageApi {
 export interface BridgeOptions {
   storage: StorageApi
   api: BookmarksApi
+  beforeCapture?: (tree: NativeNode[], binding: Binding) => Promise<void>
   send(request: NativeRequest): Promise<unknown>
 }
