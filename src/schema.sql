@@ -34,6 +34,14 @@ BEGIN
  INSERT INTO sync(space_id,kind,endpoint,username,bucket,region,secret)
  VALUES(new.id,'inherit','','','','',X'');
 END;
+-- Never infer public membership from an old user-selected ID or display name.
+-- The marker and space are created together, including on upgrade.
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS builtin_spaces(id TEXT PRIMARY KEY);
+INSERT OR IGNORE INTO builtin_spaces(id)
+ SELECT 'public' WHERE NOT EXISTS (SELECT 1 FROM spaces WHERE id='public');
+INSERT OR IGNORE INTO spaces(id,name) SELECT id,'公共空间' FROM builtin_spaces WHERE id='public';
+COMMIT;
 CREATE VIEW IF NOT EXISTS effective_sync AS
  SELECT c.space_id,
  CASE c.kind WHEN 'inherit' THEN 'inherit' WHEN 'local' THEN 'local' ELSE 'custom' END AS mode,

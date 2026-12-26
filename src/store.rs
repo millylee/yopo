@@ -24,6 +24,11 @@ pub fn revision(db: &Connection) -> Result<i64> {
         |r| r.get(0),
     )?)
 }
+pub fn public_conflict(db: &Connection) -> Result<bool> {
+    Ok(!db
+        .prepare("SELECT 1 FROM builtin_spaces WHERE id='public'")?
+        .exists([])?)
+}
 pub fn log(db: &Connection, id: &str, client: &str, body: &Value) -> Result<()> {
     db.execute(
         "INSERT INTO operations(id,client,created_at,body) VALUES(?,?,?,?)",
@@ -84,6 +89,7 @@ impl Library {
             space,
             nodes,
             schema: 1,
+            builtin: id == PUBLIC,
         })
     }
     pub fn backup(&self, db: &Connection, reason: &str) -> Result<String> {
@@ -111,9 +117,10 @@ impl Library {
                 touched.insert(&space.id);
             }
         }
+        let mut checked = HashSet::new();
         let mut st = db.prepare(
             "INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-             parent_id=excluded.parent_id, title=excluded.title, url=excluded.url,
+             space_id=excluded.space_id, parent_id=excluded.parent_id, title=excluded.title, url=excluded.url,
              sort=excluded.sort, deleted_at=excluded.deleted_at",
         )?;
         for n in self.nodes.values() {
@@ -122,7 +129,13 @@ impl Library {
                 continue;
             }
             if let Some(o) = old {
-                ensure!(o.space_id == n.space_id && o.kind == n.kind, "节点身份冲突");
+                ensure!(o.kind == n.kind, "节点身份冲突");
+                if o.space_id != n.space_id {
+                    if checked.insert((&o.space_id, &n.space_id)) {
+                        check_destination(db, &o.space_id, &n.space_id)?;
+                    }
+                    touched.insert(&o.space_id);
+                }
             }
             st.execute(params![
                 n.id,
@@ -144,6 +157,12 @@ impl Library {
 
     // Never infer deletion from absence in a remote snapshot.
     pub fn overlay(&mut self, snap: &Snapshot) -> Result<()> {
+        self.stage(snap)?;
+        validate(&self.nodes, &self.spaces)
+    }
+    // An incoming batch may include a new parent in a different workspace.
+    // The sync planner validates the final combined tree before writing it.
+    pub fn stage(&mut self, snap: &Snapshot) -> Result<()> {
         let space = self
             .spaces
             .iter_mut()
@@ -159,14 +178,17 @@ impl Library {
             }
             self.nodes.insert(id.clone(), n.clone());
         }
-        validate(&self.nodes, &self.spaces)
+        Ok(())
     }
 }
 
 pub fn state(db: &Connection, request: &Value, native: bool) -> Result<Value> {
     let rev = revision(db)?;
     let lib = Library::load(db)?;
-    let mut result = json!({"ok":true,"revision":rev,"spaces":lib.spaces});
+    let mut result = json!({"ok":true,"revision":rev,"spaces":lib.spaces,"transferVersion":1});
+    if public_conflict(db)? {
+        result["publicConflict"] = json!(true);
+    }
     let offset = if native {
         request["offset"].as_u64().unwrap_or(0) as usize
     } else {
@@ -288,12 +310,28 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
     match action {
         "space" => {
             let space: Space = serde_json::from_value(req["space"].clone())?;
+            ensure!(
+                space.id != PUBLIC,
+                "公共空间为保留 ID，不能更改名称或重复创建"
+            );
             if let Some(s) = lib.spaces.iter_mut().find(|s| s.id == space.id) {
                 *s = space
             } else {
                 ensure!(lib.spaces.len() < 256, "空间数已达上限");
                 lib.spaces.push(space);
             }
+        }
+        "apply" if req["transfer"] == true => {
+            ensure!(
+                req["revision"].as_i64() == Some(revision(&tx)?),
+                "书签已改变，请刷新后重新选择转移项"
+            );
+            transfer(
+                &old,
+                &mut lib,
+                serde_json::from_value(req["changes"].clone())?,
+            )?;
+            old.backup(&tx, "批量转移前")?;
         }
         "apply" => {
             let changes: Vec<Change> = serde_json::from_value(req["changes"].clone())?;
@@ -307,6 +345,10 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
                 let n = ch.after;
                 ensure!(seen.insert(n.id.clone()), "一次操作不能重复修改同一节点");
                 let cur = old.nodes.get(&n.id);
+                ensure!(
+                    ch.before.as_ref().is_none_or(|b| b.space_id == n.space_id),
+                    "跨空间移动需要明确的转移请求"
+                );
                 let merged = merge_node(ch.before.as_ref(), cur, &n)?;
                 if merged.deleted_at.is_some() && cur.is_some_and(|v| v.deleted_at.is_none()) {
                     deletions += 1;
@@ -346,8 +388,15 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
             }
             let at = now();
             for n in lib.nodes.values_mut() {
-                if !saved.nodes.contains_key(&n.id) && n.deleted_at.is_none() {
-                    n.deleted_at = Some(at);
+                if !saved.nodes.contains_key(&n.id) {
+                    n.deleted_at.get_or_insert(at);
+                    if n.parent_id
+                        .as_ref()
+                        .and_then(|id| saved.nodes.get(id))
+                        .is_some_and(|p| p.space_id != n.space_id)
+                    {
+                        n.parent_id = None;
+                    }
                 }
             }
             lib.nodes.extend(saved.nodes);
@@ -370,4 +419,102 @@ pub fn command(db: &mut Connection, req: &Value, native: bool) -> Result<Value> 
     let rev = revision(&tx)?;
     tx.commit()?;
     Ok(json!({"ok":true,"status":"committed","revision":rev}))
+}
+
+// One library PUT can move objects atomically. Separate providers, and
+// transitions from a local-only space to an active provider, cannot.
+fn check_destination(db: &Connection, from: &str, to: &str) -> Result<()> {
+    ensure!(
+        (from != PUBLIC && to != PUBLIC) || !public_conflict(db)?,
+        "公共空间 ID 已被旧版空间占用，无法安全转移"
+    );
+    let permitted = db
+        .prepare(
+            "SELECT 1 FROM effective_sync a, effective_sync b
+         WHERE a.space_id=? AND b.space_id=?
+         AND a.conflict_tag IS NULL AND b.conflict_tag IS NULL
+         AND ((a.mode='inherit' AND b.mode='inherit') OR (a.kind='local' AND b.kind='local'))",
+        )?
+        .exists([from, to])?;
+    ensure!(
+        permitted,
+        "请先处理同步冲突。仅支持在同一默认书签库或两个仅本地空间之间转移"
+    );
+    Ok(())
+}
+
+// Apply the complete batch in memory before saving any node. An explicit
+// move may change location only: an edit/delete needs its own normal command.
+fn transfer(old: &Library, next: &mut Library, changes: Vec<Change>) -> Result<()> {
+    ensure!((1..=50_000).contains(&changes.len()), "转移数量异常");
+    let mut seen = HashSet::new();
+    for Change { before, after } in changes {
+        ensure!(seen.insert(after.id.clone()), "重复的转移节点");
+        ensure!(after.deleted_at.is_none(), "不能转移回收站中的节点");
+        ensure!(
+            old.nodes.get(&after.id) == before.as_ref(),
+            "转移前节点内容已改变或 ID 重复"
+        );
+        if let Some(b) = before {
+            ensure!(
+                b.deleted_at.is_none()
+                    && b.kind == after.kind
+                    && b.title == after.title
+                    && b.url == after.url,
+                "转移时不能更改节点内容、类型或删除状态"
+            );
+        }
+        next.nodes.insert(after.id.clone(), after);
+    }
+    for item in old.nodes.values() {
+        let Some(parent) = &item.parent_id else {
+            continue;
+        };
+        let destination = next
+            .nodes
+            .get(parent)
+            .context("缺少父目录")?
+            .space_id
+            .clone();
+        if destination == item.space_id {
+            continue;
+        }
+        let moved = next.nodes.get_mut(&item.id).context("转移节点不存在")?;
+        if item.deleted_at.is_some() {
+            // Keep a separately retired subtree in its original trash.
+            moved.parent_id = None;
+        } else {
+            ensure!(
+                moved.space_id == destination && moved.parent_id == item.parent_id,
+                "转移文件夹必须完整保留所有子项及层级"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_public_id_is_not_reclassified_even_when_its_name_matches() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let legacy = Connection::open(dir.path().join("yopo.db"))?;
+        legacy.execute_batch(
+            "CREATE TABLE spaces(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+             INSERT INTO spaces VALUES ('public','公共空间');",
+        )?;
+        drop(legacy);
+        for _ in 0..2 {
+            let db = open(dir.path())?;
+            for native in [false, true] {
+                let view = state(&db, &json!({}), native)?;
+                assert_eq!(view["publicConflict"], true);
+                assert_eq!(view["spaces"][0], json!({"id":"public","name":"公共空间"}));
+            }
+            assert!(check_destination(&db, "work", "public").is_err());
+        }
+        Ok(())
+    }
 }

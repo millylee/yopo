@@ -52,6 +52,7 @@ fn protect(_bytes: &[u8], _encrypt: bool) -> Result<Vec<u8>> {
 }
 
 mod settings;
+mod transfers;
 
 /// Inspect the configured collection and Yopo file without listing user files.
 pub async fn check_directory(dir: &std::path::Path, probe: bool) -> Result<()> {
@@ -115,7 +116,20 @@ impl Bundle {
         for (id, snap) in &file.spaces {
             snap.check(id)?;
         }
+        file.owners()?;
         Ok(file)
+    }
+    fn owners(&self) -> Result<BTreeMap<String, String>> {
+        let mut ids = BTreeMap::new();
+        for (space, snapshot) in &self.spaces {
+            for id in snapshot.nodes.keys() {
+                ensure!(
+                    ids.insert(id.clone(), space.clone()).is_none(),
+                    "书签 ID 在多个空间中重复，已暂停同步"
+                );
+            }
+        }
+        Ok(ids)
     }
     fn bytes(&self, target: Option<&str>) -> Result<Vec<u8>> {
         Ok(if let Some(id) = target {
@@ -219,9 +233,22 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
     let tx = conn.transaction()?;
     let revision = revision(&tx)?;
     let lib = Library::load(&tx)?;
+    if public_conflict(&tx)? {
+        let shared = tx
+            .prepare("SELECT 1 FROM sync WHERE space_id='public' AND kind='inherit'")?
+            .exists([])?;
+        ensure!(
+            target != Some(PUBLIC) && !(target.is_none() && shared),
+            "公共空间 ID 已被旧版自建空间占用，已暂停同步，请先核对数据"
+        );
+    }
     let mut next = lib.clone();
     // Start from the remote bundle so opting out never erases an older cloud copy.
     let mut upload = remote.clone();
+    let mut moves = transfers::Moves::default();
+    if target.is_none() {
+        moves = transfers::align(&tx, &mut next, &mut upload)?;
+    }
     let mut conflicts = Conflicts::new();
     let mut accepted = BTreeSet::new();
     let resolve = req["resolve"].as_str();
@@ -252,9 +279,12 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
         if target.is_none() && kind != "inherit" {
             continue;
         }
-        let local = lib.snapshot(id)?;
-        let base: Option<Snapshot> = raw.as_deref().map(serde_json::from_str).transpose()?;
-        let merged = match remote.spaces.get(id) {
+        let local = next.snapshot(id)?;
+        let mut base: Option<Snapshot> = raw.as_deref().map(serde_json::from_str).transpose()?;
+        if let Some(base) = &mut base {
+            base.nodes.retain(|k, _| !moves.nodes.contains(k));
+        }
+        let merged = match upload.spaces.get(id) {
             None => {
                 ensure!(
                     base.is_none() && conflict.is_none(),
@@ -264,6 +294,10 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
                 local.clone()
             }
             Some(other) if resolve.is_some() && resolving == Some(id) => {
+                ensure!(
+                    !moves.spaces.contains(id),
+                    "存在跨空间转移，请先核对两端数据"
+                );
                 ensure!(
                     conflict == Some(fingerprint(other)?),
                     "远端空间已变化，请重新同步后再确认"
@@ -283,13 +317,17 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
             Some(other) => match local.reconcile(base.as_ref(), other) {
                 Ok(merged) => merged,
                 Err(err) => {
+                    ensure!(
+                        !moves.spaces.contains(id),
+                        "跨空间转移冲突，已停止整批写入：{err}"
+                    );
                     conflicts.insert(id.clone(), err.to_string());
                     continue;
                 }
             },
         };
         if merged != local {
-            next.overlay(&merged)?
+            next.stage(&merged)?
         }
         accepted.insert(id.clone());
         upload.spaces.insert(id.clone(), merged);
@@ -301,18 +339,29 @@ fn prepare(app: &App, target: Option<&str>, req: &Value, remote: &Bundle) -> Res
     if target.is_none() {
         // Only new IDs are discovered. Local-only and custom IDs were skipped above.
         let known: BTreeSet<_> = lib.spaces.iter().map(|s| &s.id).collect();
-        for (id, snapshot) in &remote.spaces {
+        for (id, snapshot) in &upload.spaces {
             if known.contains(id) {
                 continue;
             }
             next.spaces.push(snapshot.space.clone());
-            next.overlay(snapshot)?;
+            next.stage(snapshot)?;
             accepted.insert(id.clone());
         }
         ensure!(
             next.spaces.len() <= 256 && upload.spaces.len() <= 256,
             "空间总数超过 256"
         );
+    }
+    // Check the entire proposed local and remote trees before sending any PUT.
+    // A missing or excluded half of a move must never be committed on its own.
+    ensure!(
+        moves.spaces.is_subset(&accepted),
+        "转移涉及未加入同一书签库的空间，已暂停同步"
+    );
+    validate(&next.nodes, &next.spaces)?;
+    upload.owners()?;
+    for id in &accepted {
+        upload.spaces[id].check(id)?;
     }
     if next != lib {
         lib.backup(&tx, "远端合并前")?;

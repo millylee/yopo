@@ -66,6 +66,61 @@ function bookmark(id,spaceId='work'){
 }
 const change=(after,before=null)=>({before,after})
 const batch=(...changes)=>({action:'apply',clientId:'first',id:crypto.randomUUID(),changes})
+const transfer=(revision,...changes)=>({...batch(...changes),transfer:true,revision})
+const move=(node,spaceId,fields={})=>change({...node,spaceId,...fields},node)
+
+test('transactional Web/native transfer validates the full tree, deduplicates and restores a snapshot',async t=>{
+  const a=profile(t)
+  await a.start()
+  const first=await a.send()
+  assert.equal(first.transferVersion,1)
+  assert.equal(a.native({action:'state'}).transferVersion,1)
+  assert.deepEqual(first.spaces.find(s=>s.id==='public'),{id:'public',name:'公共空间'})
+  assert.equal(syncRow(first,'public').mode,'inherit')
+  assert.equal((await a.request({action:'space',space:{id:'public',name:'私用'}})).ok,false)
+  await a.send({action:'space',space:{id:'ordinary',name:'公共空间'},localOnly:true})
+  const root={...bookmark('folder'),type:'folder',url:''}
+  const sub={...root,id:'sub',parentId:root.id}
+  const leaf={...bookmark('leaf'),parentId:sub.id}
+  const duplicateUrl=bookmark('same-url')
+  const trashed={...bookmark('retired'),deletedAt:1234,parentId:root.id}
+  const imported=bookmark('previously-fixed','public')
+  const nodes=[root,sub,leaf,duplicateUrl,trashed]
+  await a.send(batch(...nodes.map(n=>change(n))))
+  const before=await a.send(), rev=before.revision
+  const steps=[move(leaf,'public'),move(sub,'public'),move(root,'public')]
+  const reject=async cmd=>assert.equal((await a.request(cmd)).ok,false)
+  await reject(batch(...steps))
+  await reject(transfer(undefined,...steps))
+  await reject(transfer(rev-1,...steps))
+  await reject(transfer(rev,...steps.slice(1))) // missing grandchild
+  await reject(transfer(rev,...steps,steps[0]))
+  await reject(transfer(rev,change(leaf)))
+  await reject(transfer(rev,move(root,'work',{parentId:sub.id})))
+  await reject(transfer(rev,move(duplicateUrl,'home',{parentId:'absent'})))
+  await reject(transfer(rev,move(duplicateUrl,'home',{deletedAt:11})))
+  await reject(transfer(rev,move({...duplicateUrl,title:'stale'},'public')))
+  assert.deepEqual(await a.send(),before)
+  const op=transfer(rev,...steps,move(duplicateUrl,'home'),change(imported))
+  const applied=a.native(op)
+  assert.equal(applied.status,'committed',applied.error)
+  assert.equal((await a.send(op)).revision,applied.revision)
+  await reject({...op,changes:steps})
+  const after=await a.send()
+  assert.equal(after.revision,rev+1)
+  assert.equal(after.snapshots.length,before.snapshots.length+1)
+  assert.equal(after.nodes.length,nodes.length+1)
+  for(const {after:node} of op.changes) assert.deepEqual(after.nodes.find(n=>n.id===node.id),node)
+  assert.deepEqual(after.nodes.find(n=>n.id===trashed.id),{...trashed,parentId:null})
+  await a.send({action:'restore',snapshotId:after.snapshots[0].id,revision:after.revision})
+  const restored=await a.send()
+  for(const n of nodes)assert.deepEqual(restored.nodes.find(item=>item.id===n.id),n)
+  assert(restored.nodes.find(n=>n.id===imported.id).deletedAt)
+  await a.stop()
+  assert.equal(a.native({...transfer(restored.revision,...steps),wake:false}).ok,false)
+  await a.start()
+  assert.deepEqual((await a.send()).nodes,restored.nodes,'offline native transfer must not replay via inbox')
+})
 
 test('local API, atomic tree edits, recovery, optimistic merge and replay',async t=>{
   const a=profile(t)
@@ -249,6 +304,140 @@ function readLibrary(files,kind='webdav'){
   return library.spaces
 }
 
+for(const kind of ['webdav','s3']){
+  test(kind+' shared library moves a full tree in both directions by stable ID',
+    {skip:process.platform!=='win32'},async t=>{
+      const {url,files}=await mockStorage(t)
+      const a=profile(t), b=profile(t), config=defaultConfig(kind,url)
+      // A pre-upgrade library with no public space should be adopted intact.
+      const parent={...bookmark('parent'),type:'folder',url:''}
+      const child={...bookmark('child'),parentId:parent.id}
+      const work={schema:1,space:{id:'work',name:'工作'},nodes:{parent,child}}
+      files.set(libraryPath(kind),{value:JSON.stringify({schema:1,spaces:{work}}),tag:'"old"'})
+      for (const device of [a,b]){
+        await device.start()
+        await device.send(config)
+        await device.send(syncDefault)
+        assert.equal((await device.send()).nodes.length,2)
+      }
+      const intoPublic=transfer((await a.send()).revision,move(parent,'public'),move(child,'public'))
+      await a.send(intoPublic)
+      const pending=await a.send()
+      assert(syncRow(pending,'work').dirty && syncRow(pending,'public').dirty)
+      await a.send(syncDefault)
+      await b.send(syncDefault)
+      const other=await b.send()
+      assert.deepEqual(other.nodes,(await a.send()).nodes)
+      assert.equal(other.nodes.length,2)
+      assert(other.nodes.every(n=>n.spaceId==='public' && n.deletedAt===null))
+      const published=readLibrary(files,kind)
+      assert.deepEqual(published.work.nodes,{})
+      assert.equal(published.public.nodes.child.parentId,parent.id)
+      assert.equal(published.public.builtin,true)
+      await b.send(transfer(other.revision,...other.nodes.map(n=>move(n,'home'))))
+      await b.send(syncDefault)
+      await a.send(syncDefault)
+      const recovered=await a.send()
+      assert.deepEqual(recovered.nodes,[{...child,spaceId:'home'},{...parent,spaceId:'home'}])
+      assert.deepEqual(recovered.nodes,(await b.send()).nodes)
+      assert(!recovered.defaultSync.dirty)
+      assert.deepEqual(readLibrary(files,kind).public.nodes,{})
+      const tag=files.get(libraryPath(kind)).tag
+      await a.send(syncDefault)
+      assert.equal(files.get(libraryPath(kind)).tag,tag,'unchanged library must not be rewritten')
+    })
+}
+
+test('a concurrent transfer and edit cannot overwrite either version or split the tree',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
+    const original=bookmark('book')
+    await a.start()
+    await a.send(batch(change(original)))
+    await a.send(config)
+    await a.send(syncDefault)
+    await b.start()
+    await b.send(config)
+    await b.send(syncDefault)
+    await a.send(transfer((await a.send()).revision,move(original,'public')))
+    await a.send(syncDefault)
+    const tag=files.get(libraryPath('webdav')).tag
+    const edit={...original,title:'B offline'}
+    await b.send(batch(change(edit,original)))
+    const result=await b.request(syncDefault)
+    assert.equal(result.ok,false)
+    assert.match(result.error,/冲突/)
+    assert.deepEqual((await b.send()).nodes,[edit])
+    assert.equal(files.get(libraryPath('webdav')).tag,tag)
+    assert.deepEqual(readLibrary(files).public.nodes.book,{...original,spaceId:'public'})
+  })
+
+test('a newly imported parent, retained trash and independent simultaneous moves converge',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
+    const old={...bookmark('old'),type:'folder',url:''}
+    const archived={...bookmark('archived'),deletedAt:123,parentId:old.id}
+    const second=bookmark('second','home')
+    const target={...old,id:'target',spaceId:'public'}
+    await a.start()
+    await a.send(batch(change(old),change(archived),change(second)))
+    await a.send(config)
+    await a.send(syncDefault)
+    await b.start()
+    await b.send(config)
+    await b.send(syncDefault)
+    await a.send(transfer((await a.send()).revision,move(old,'public',{parentId:target.id}),change(target)))
+    await b.send(transfer((await b.send()).revision,move(second,'work')))
+    await a.send(syncDefault)
+    await b.send(syncDefault)
+    await a.send(syncDefault)
+    assert.deepEqual((await a.send()).nodes,(await b.send()).nodes)
+    const published=readLibrary(files)
+    assert.deepEqual(published.public.nodes.old,{...old,spaceId:'public',parentId:target.id})
+    assert.deepEqual(published.work.nodes.archived,{...archived,parentId:null})
+    assert.deepEqual(published.work.nodes.second,{...second,spaceId:'work'})
+    assert.deepEqual(published.home.nodes,{})
+  })
+
+test('transfers respect local-only and independent storage boundaries',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t)
+    await a.start()
+    await a.send({action:'space',space:{id:'private',name:'保密'},localOnly:true})
+    await a.send({action:'configure',spaceId:'home',kind:'local'})
+    await a.send({action:'configure',spaceId:'work',kind:'webdav',endpoint:url+'/custom.json',username:'office',password:'fixture'})
+    const first=bookmark('private-note','home')
+    await a.send(batch(change(first)))
+    await a.send(defaultConfig('webdav',url))
+    await a.send(syncDefault)
+    const before=await a.send()
+    for(const destination of ['public','work']){
+      assert.equal((await a.request(transfer(before.revision,move(first,destination)))).ok,false)
+    }
+    await a.send(transfer(before.revision,move(first,'private')))
+    await a.send(syncDefault)
+    assert.deepEqual((await a.send()).nodes,[{...first,spaceId:'private'}])
+    assert(!JSON.stringify(readLibrary(files)).includes('private-note'))
+    assert(!files.has('/custom.json'))
+  })
+
+test('a legacy remote public ID cannot opt an existing private collection into public bookmarks',
+  {skip:process.platform!=='win32'},async t=>{
+    const {url,files}=await mockStorage(t)
+    const a=profile(t)
+    const previous={schema:1,space:{id:'public',name:'公共空间'},nodes:{old:bookmark('old','public')}}
+    const file={tag:'"legacy"',value:JSON.stringify({schema:1,spaces:{public:previous}})}
+    files.set(libraryPath('webdav'),file)
+    await a.start()
+    await a.send(defaultConfig('webdav',url))
+    assert.equal((await a.request(syncDefault)).ok,false)
+    assert.deepEqual((await a.send()).nodes,[])
+    assert.deepEqual(files.get(libraryPath('webdav')),file)
+  })
+
 test('a conflicting workspace does not block the rest of the library', {skip:process.platform!=='win32'},async t=>{
   const {url,files}=await mockStorage(t)
   const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
@@ -354,7 +543,7 @@ test('default settings preserve custom file and local-only overrides across rest
     await a.send(batch(change(work),change(bookmark('hidden','home')),
       change(bookmark('secret-link','private')),change(bookmark('book','reading'))))
     await a.send(syncDefault)
-    assert.deepEqual(Object.keys(readLibrary(files)),['reading'])
+    assert.deepEqual(Object.keys(readLibrary(files)).sort(),['public','reading'])
     assert(!files.has('/office.json'),'custom endpoints require a first manual sync')
     await a.send({action:'sync',spaceId:'work'})
     assert.deepEqual(JSON.parse(files.get('/office.json').value).nodes[work.id],work)
@@ -376,7 +565,7 @@ test('default settings preserve custom file and local-only overrides across rest
     checkOverrides(disabled)
     assert.equal(disabled.defaultSync.kind,'local')
     assert.equal(syncRow(disabled,'reading').kind,'local')
-    assert.deepEqual(Object.keys(readLibrary(files)),['reading'])
+    assert.deepEqual(Object.keys(readLibrary(files)).sort(),['public','reading'])
     await a.send(config)
     await a.send(syncDefault)
     checkOverrides(await a.send())
@@ -384,7 +573,7 @@ test('default settings preserve custom file and local-only overrides across rest
     await a.send({action:'configure',spaceId:'home',kind:'inherit'})
     await a.send(syncDefault)
     const published=readLibrary(files)
-    assert.deepEqual(Object.keys(published).sort(),['home','reading','work'])
+    assert.deepEqual(Object.keys(published).sort(),['home','public','reading','work'])
     assert.deepEqual(published.work.nodes[work.id],work)
     assert.deepEqual(JSON.parse(files.get('/office.json').value).nodes[work.id],work)
     assert.equal(syncRow(await a.send(),'work').mode,'inherit')

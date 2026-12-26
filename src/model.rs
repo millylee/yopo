@@ -17,6 +17,8 @@ pub struct Node {
 }
 
 pub type Tree = BTreeMap<String, Node>;
+pub const PUBLIC: &str = "public";
+pub const PUBLIC_NAME: &str = "公共空间";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Space {
@@ -156,6 +158,9 @@ pub struct Snapshot {
     pub schema: u32,
     pub space: Space,
     pub nodes: Tree,
+    // Older libraries could contain a user-created space with the same ID.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builtin: bool,
 }
 impl Snapshot {
     pub fn check(&self, id: &str) -> Result<()> {
@@ -163,11 +168,17 @@ impl Snapshot {
             self.schema == 1 && self.space.id == id,
             "远端空间 ID 或数据版本不匹配"
         );
+        ensure!(
+            self.builtin == (id == PUBLIC) && (!self.builtin || self.space.name == PUBLIC_NAME),
+            "公共空间 ID 与旧版自建空间冲突，已停止同步，请先核对数据"
+        );
         validate(&self.nodes, std::slice::from_ref(&self.space))
     }
 
     pub fn reconcile(&self, base: Option<&Self>, remote: &Self) -> Result<Self> {
-        remote.check(&self.space.id)?;
+        // Bundle::read validated the wire tree. After aligning transfers a new
+        // parent may still be on only one side, so check the merged tree below.
+        ensure!(self.space.id == remote.space.id, "空间 ID 不匹配");
         let mut out = self.clone();
         if let Some(base) = base {
             ensure!(

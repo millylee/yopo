@@ -177,7 +177,7 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     {
         return Ok(v);
     }
-    if action == "apply" {
+    if action == "apply" && req["transfer"] != true {
         return queue(dir, &req);
     }
     bail!("本地服务已停止。打开导航页或手动同步可启动服务。")
