@@ -32,7 +32,8 @@ export async function verifyBuild(target) {
     assert.equal(manifest.background.service_worker,undefined)
   }
   const assets = new Set()
-  for (const page of ['popup.html','manage.html']) {
+  const pages = ['popup.html','manage.html','restore.html']
+  for (const page of pages) {
     const html = await readFile(join(path,page),'utf8')
     const links = [...html.matchAll(/(?:src|href)="\/((?:chunks|assets)\/[\w.-]+)"/g)].map(m=>m[1])
     assert(links.some(n=>n.endsWith('.js')) && links.some(n=>n.endsWith('.css')),page)
@@ -45,7 +46,7 @@ export async function verifyBuild(target) {
     }
   }
   const files = [...assets, 'icons/yopo.svg', 'icons/yopo-dark.svg',
-    ...[16,32,48,128].map(size=>`icons/${size}.png`), 'background.js', 'popup.html', 'manage.html', 'manifest.json']
+    ...[16,32,48,128].map(size=>`icons/${size}.png`), 'background.js', ...pages, 'manifest.json']
   for (const name of files) assert((await readFile(join(path,name))).length>0, name)
   return {path,files}
 }

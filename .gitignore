@@ -12,6 +12,10 @@ __pycache__/
 /apps/extension/manifest.json
 /apps/extension/popup.html
 /apps/extension/manage.html
+/apps/extension/restore.html
+/apps/extension/dashboard.html
+/apps/extension/options.html
+/apps/extension/_locales/
 /apps/extension/background.js
 /apps/extension/chunks/
 /apps/extension/assets/
