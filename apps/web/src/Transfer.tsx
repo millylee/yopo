@@ -1,3 +1,4 @@
+import { t, spaceLabel } from './i18n.ts'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Button, displayBookmarkUrl, Icon } from '@yopo/ui'
 import { batchRows, changeSelection, matchingRows, movePreview, selection, type BatchRow } from './batch'
@@ -23,7 +24,7 @@ export function BatchBookmarks({ cancel }: { cancel(): void }) {
     if (!included.has(node.id)) fullySelected.delete(space.id)
   }
   const search = !!query.trim()
-  const context = route.folder?.title || route.space?.name || '全部收藏'
+  const context = route.folder?.title || spaceLabel(route.space) || t("全部收藏")
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -39,58 +40,58 @@ export function BatchBookmarks({ cancel }: { cancel(): void }) {
   }
 
   return <>
-    <Heading title="批量管理" count={context}>
-      {search && <Button data-act="clear" onClick={() => setQuery('')}><Icon name="close" />清空搜索</Button>}
-      <Button data-act="cancel-bulk" onClick={cancel}>退出管理</Button>
+    <Heading title={t("批量管理")} count={context}>
+      {search && <Button data-act="clear" onClick={() => setQuery('')}><Icon name="close" />{t("清空搜索")}</Button>}
+      <Button data-act="cancel-bulk" onClick={cancel}>{t("退出管理")}</Button>
     </Heading>
     <p className="hint batch-hint">
-      {route.space && !route.folder && route.space.id !== index.publicSpace?.id && '这里只列出本空间的收藏。'}
-      选择文件夹会包含所有子项。搜索会保留已有选择。
+      {route.space && !route.folder && route.space.id !== index.publicSpace?.id && t("这里只列出本空间的收藏。")}
+      {t("选择文件夹会包含所有子项。搜索会保留已有选择。")}
     </p>
     <div className="batch-tools row">
       <div className="inline">
         <Button data-act="select-all" disabled={!matches.length} onClick={() => pick(matches, 'select')}>
-          全选{search ? '结果' : ''} · {matches.length}
+          {t("全选")}{search ? t("结果") : ''} · {matches.length}
         </Button>
-        <Button data-act="invert" disabled={!matches.length} onClick={() => pick(matches, 'invert')}>反选</Button>
+        <Button data-act="invert" disabled={!matches.length} onClick={() => pick(matches, 'invert')}>{t("反选")}</Button>
         <Button data-act="clear-selection" disabled={!roots.size} className="link"
-          onClick={() => setPicked({ revision, ids: none })}>清空选择</Button>
+          onClick={() => setPicked({ revision, ids: none })}>{t("清空选择")}</Button>
       </div>
       <div className="inline">
         <span className="batch-count" role="status">
-          已选 {included.size} 项{hidden > 0 && <small> · 含筛选外 {hidden} 项</small>}
+          {t("已选")} {included.size} {t("项")}{hidden > 0 && <small> {t("· 含筛选外")} {hidden} {t("项")}</small>}
         </span>
         <Button className="primary" data-act="bulk-move"
           disabled={!roots.size || busy || !!connectionError}
           onClick={() => edit({ kind: 'transfer', ids: [...roots] })}>
-          移动到空间<Icon name="arrow" />
+          {t("移动到空间")}<Icon name="arrow" />
         </Button>
       </div>
     </div>
-    {stale && <p className="public-note" role="alert">书签库已经更新，请重新选择要移动的条目。</p>}
-    {!matches.length && <p className="empty">没有匹配的条目</p>}
+    {stale && <p className="public-note" role="alert">{t("书签库已经更新，请重新选择要移动的条目。")}</p>}
+    {!matches.length && <p className="empty">{t("没有匹配的条目")}</p>}
     <div className="batch-list">
       {matches.slice(0, limit).map((row, i) => {
         const { node, depth, space } = row
         const whole = included.has(node.id)
         const inherited = whole && !roots.has(node.id)
-        const name = displayBookmarkUrl(node.title || node.url) || '未命名'
+        const name = displayBookmarkUrl(node.title || node.url) || t("未命名")
         const folder = node.type === 'folder'
-        const detail = folder ? index.branch(space.id, node.id).length + ' 项' : displayBookmarkUrl(node.url)
+        const detail = folder ? index.branch(space.id, node.id).length + t(" 项") : displayBookmarkUrl(node.url)
         const path = search ? index.parents(node).map(n => n.title).join(' / ') : ''
         return <Fragment key={node.id}>
           {!route.space && matches[i - 1]?.space.id !== space.id && (
             <h3 className="row">
-              <span className="ellipsis">{space.name}</span>
+              <span className="ellipsis">{spaceLabel(space)}</span>
               <Button className="link" data-act="select-group" data-id={space.id}
                 onClick={() => pick(matches.filter(item => item.space.id === space.id),
                   fullySelected.has(space.id) ? 'invert' : 'select')}>
-                {fullySelected.has(space.id) ? '取消本组' : '全选此组'}
+                {fullySelected.has(space.id) ? t("取消本组") : t("全选此组")}
               </Button>
             </h3>
           )}
           <label className={'batch-item' + (whole ? ' checked' : '') + (inherited ? ' inherited' : '')}>
-            <input type="checkbox" data-id={node.id} aria-label={'选择 ' + name}
+            <input type="checkbox" data-id={node.id} aria-label={t("选择 ") + name}
               ref={el => { if (el) el.indeterminate = partial.has(node.id) }}
               checked={whole} disabled={inherited} onChange={() => pick([row], 'toggle')} />
             <span className="batch-kind" style={{ marginInlineStart: search ? 0 : Math.min(depth, 5) * 12 }}>
@@ -100,7 +101,7 @@ export function BatchBookmarks({ cancel }: { cancel(): void }) {
               <strong className="ellipsis" title={name}>{name}</strong>
               <small className="ellipsis" title={path || detail}>{path ? path + ' · ' : ''}{detail}</small>
             </span>
-            {inherited && <small>随文件夹</small>}
+            {inherited && <small>{t("随文件夹")}</small>}
           </label>
         </Fragment>
       })}
@@ -124,49 +125,49 @@ export function TransferEditor({ ids }: { ids: string[] }) {
     }
   }, [data, ids, destination])
   const { result } = preview
-  const reason = !targets.length ? '所选条目覆盖了所有空间，请取消选择目标空间中的条目。' : preview.error
+  const reason = !targets.length ? t("所选条目覆盖了所有空间，请取消选择目标空间中的条目。") : preview.error
   const store = target && index.config(target.id)
   function prepare() {
-    if (!target || !result) throw new Error(reason || '请选择目标空间。')
+    if (!target || !result) throw new Error(reason || t("请选择目标空间。"))
     return {
       command: result.command,
-      success: '已移动到「' + target.name + '」',
+      success: t("已移动到「") + spaceLabel(target) + '」',
       after: () => visit('space', target.id),
     }
   }
   return (
-    <Dialog title="移动到空间" save="确认移动" disabled={!result} prepare={prepare}>
-      <label>目标空间
+    <Dialog title={t("移动到空间")} save={t("确认移动")} disabled={!result} prepare={prepare}>
+      <label>{t("目标空间")}
         <select id="move-target" name="destination" value={destination} disabled={!targets.length}
           onChange={event => setDestination(event.target.value)}>
-          {targets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {targets.map(s => <option key={s.id} value={s.id}>{spaceLabel(s)}</option>)}
         </select>
       </label>
       {reason && <p className="move-error" role="alert">{reason}</p>}
       {result && target && store && <>
         <div className="move-summary">
-          <strong>{result.bookmarks} 个书签 · {result.folders} 个文件夹</strong>
-          <p className="hint">共 {result.roots} 个顶层条目，将按原顺序追加至「{target.name}」根目录。文件夹内的层级保持不变。</p>
+          <strong>{result.bookmarks} {t("个书签 ·")} {result.folders} {t("个文件夹")}</strong>
+          <p className="hint">{t("共")} {result.roots} {t("个顶层条目，将按原顺序追加至「")}{spaceLabel(target)}{t("」根目录。文件夹内的层级保持不变。")}</p>
           <ul>
             {ids.slice(0, 30).map(id => {
               const node = index.byId.get(id)
               return node && <li key={id}>
-                <small>{index.bySpace.get(node.spaceId)?.name} / </small>
-                {displayBookmarkUrl(node.title || node.url) || '未命名'}
+                <small>{spaceLabel(index.bySpace.get(node.spaceId))} / </small>
+                {displayBookmarkUrl(node.title || node.url) || t("未命名")}
               </li>
             })}
-            {ids.length > 30 && <li>另有 {ids.length - 30} 个顶层条目</li>}
+            {ids.length > 30 && <li>{t("另有")} {ids.length - 30} {t("个顶层条目")}</li>}
           </ul>
         </div>
         <p className="hint">
           {target.id === index.publicSpace?.id
-            ? '移入公共空间后，所有空间都会显示这些收藏。'
-            : sources.has(index.publicSpace?.id) ? '移出公共空间后，其他空间将不再显示这些收藏。' : ''}
-          {store.kind === 'local' ? '目标空间当前仅保存在本机。' :
-            '目标空间将通过 ' + (store.kind === 'webdav' ? 'WebDAV' : 'S3') + ' 同步。'}
+            ? t("移入公共空间后，所有空间都会显示这些收藏。")
+            : sources.has(index.publicSpace?.id) ? t("移出公共空间后，其他空间将不再显示这些收藏。") : ''}
+          {store.kind === 'local' ? t("目标空间当前仅保存在本机。") :
+            t("目标空间将通过 ") + (store.kind === 'webdav' ? 'WebDAV' : 'S3') + t(" 同步。")}
           {result.command.changes.some(({ after }) => hasBookmarkUserInfo(after.url)) &&
-            '部分网址含登录信息，保存和同步时将保留完整网址。'}
-          不同存储位置之间的移动可能受限。
+            t("部分网址含登录信息，保存和同步时将保留完整网址。")}
+          {t("不同存储位置之间的移动可能受限。")}
         </p>
       </>}
     </Dialog>

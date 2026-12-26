@@ -343,3 +343,17 @@ details[open] summary { margin-bottom: 10px }
   .inspect-item { gap:7px; padding:9px 6px }
   .duplicate-set { padding:12px; grid-template-columns:minmax(0,1fr) }
 }
+
+#language { margin: 10px 0 4px; background: transparent; border-color: var(--line); color: var(--muted); font-size: 13px }
+#language option { background: var(--bg); color: var(--ink) }
+.sync-overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:16px }
+.sync-overview > div { padding:14px 18px; display:grid; gap:4px; border-radius:12px; background:var(--surface) }
+.sync-overview strong { font-weight:600; font-variant-numeric:tabular-nums }
+:lang(en) .panel button, :lang(en) .heading button, :lang(en) .actions button { white-space:normal }
+@media (max-width:740px) {
+  .sync-overview { grid-template-columns:1fr 1fr }
+  .sync-overview > div:first-child { grid-column:1/-1 }
+  .sync-overview > div { padding:12px }
+  :lang(en) .batch-tools button { white-space:normal }
+  :lang(en) .panel .row > *, :lang(en) .heading > * { min-width:0; max-width:100% }
+}

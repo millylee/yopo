@@ -1,3 +1,4 @@
+import { t, setLocale, systemMessage } from './i18n.ts'
 import { createWebClient } from '@yopo/sdk'
 import type { WebCommand, WebState } from '@yopo/protocol'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -6,7 +7,7 @@ const client = createWebClient()
 const pollMs = 15_000
 
 export function messageOf(error: unknown) {
-  return error instanceof Error ? error.message : '操作未完成，请刷新后重试。'
+  return error instanceof Error ? systemMessage(error.message) : t("操作未完成，请刷新后重试。")
 }
 
 function unchanged(previous: WebState | null, incoming: WebState) {
@@ -47,6 +48,7 @@ export function useLibrary(paused: boolean) {
     try {
       const update = await client.state()
       if (ticket !== generation.current || (!force && suspend.current)) return false
+      setLocale(update.locale)
       setData(previous => !force && unchanged(previous, update) ? previous : update)
       setConnectionError('')
       return true
@@ -75,8 +77,8 @@ export function useLibrary(paused: boolean) {
   // The HTTP response acknowledges the write. A failed follow-up read should
   // show a reconnect banner, never prompt the user to submit the same form again.
   async function submit(command: WebCommand, success: string) {
-    if (writing.current) throw new Error('正在处理上一项操作，请稍候。')
-    if (connectionError) throw new Error('请先重新连接本地服务。')
+    if (writing.current) throw new Error(t("正在处理上一项操作，请稍候。"))
+    if (connectionError) throw new Error(t("请先重新连接本地服务。"))
     writing.current = true
     generation.current++
     setBusy(true)
@@ -109,9 +111,9 @@ export function useLibrary(paused: boolean) {
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value)
-      notify('已复制')
+      notify(t("已复制"))
     } catch {
-      notify('无法访问剪贴板，请手动复制。')
+      notify(t("无法访问剪贴板，请手动复制。"))
     }
   }
 

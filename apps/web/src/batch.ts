@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { planTransfer } from '@yopo/sdk'
 import type { NodeRecord, Space, WebCommand, WebState } from '@yopo/protocol'
 import { matchesSearch, type Index, type Route } from './library.ts'
@@ -68,8 +69,8 @@ export function changeSelection(
 
 export function movePreview(data: WebState, ids: string[], destination: string) {
   if (data.transferVersion !== 1 || data.publicConflict || !data.spaces.some(s => s.id === 'public'))
-    throw new Error('请先确认公共空间与本地服务版本。')
-  if (!data.spaces.some(s => s.id === destination)) throw new Error('请选择一个可用的目标空间。')
+    throw new Error(t("请先确认公共空间与本地服务版本。"))
+  if (!data.spaces.some(s => s.id === destination)) throw new Error(t("请选择一个可用的目标空间。"))
   const { changes, roots, folders, bookmarks } = planTransfer(data.nodes, ids, destination)
   const command: WebCommand = {
     action: 'apply', id: crypto.randomUUID(), clientId: 'web', transfer: true, revision: data.revision, changes,

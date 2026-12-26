@@ -1,3 +1,4 @@
+import { t, spaceLabel } from './i18n.ts'
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, displayBookmarkUrl, Icon } from '@yopo/ui'
 import type { NodeRecord } from '@yopo/protocol'
@@ -12,11 +13,11 @@ function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: bool
   const folder = node.type === 'folder'
   const url = folder ? null : bookmarkLink(node.url)
   const host = url?.host?.replace(/^www\./, '') ?? ''
-  const detail = folder ? index.branch(node.spaceId, node.id).length + ' 项' : host || '无效网址'
-  const label = displayBookmarkUrl(node.title) || host || '未命名'
+  const detail = folder ? index.branch(node.spaceId, node.id).length + t(" 项") : host || t("无效网址")
+  const label = displayBookmarkUrl(node.title) || host || t("未命名")
   const initial = Array.from(label)[0].toUpperCase()
   const path = contextual
-    ? [index.bySpace.get(node.spaceId)?.name, ...index.parents(node).map(p => p.title)].join(' / ')
+    ? [spaceLabel(index.bySpace.get(node.spaceId)), ...index.parents(node).map(p => p.title)].join(' / ')
     : ''
   const info = node.deletedAt != null ? path + ' · ' + formatTime(node.deletedAt) :
     path ? path + ' · ' + detail : detail
@@ -37,7 +38,7 @@ function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: bool
       before,
       after: { ...before, parentId: before === node && reroot ? null : before.parentId, deletedAt: null },
     }))
-    void run(apply(changes), reroot ? '原文件夹在回收站，已恢复到空间根目录' : '已恢复')
+    void run(apply(changes), reroot ? t("原文件夹在回收站，已恢复到空间根目录") : t("已恢复"))
   }
 
   return (
@@ -50,9 +51,9 @@ function BookmarkCard({ node, contextual }: { node: NodeRecord; contextual: bool
           title={label + ' · ' + displayBookmarkUrl(url.href)}>{content}</a>
       ) : <span className="main">{content}</span>}
       {node.deletedAt == null
-        ? <Tool action="menu" target={node.id} label={label + ' 的选项'} icon="dots"
+        ? <Tool action="menu" target={node.id} label={label + t(" 的选项")} icon="dots"
             onClick={e => setMenu({ node, anchor: e.currentTarget })} />
-        : <Tool action="restore-node" target={node.id} label={'恢复 ' + label} icon="history" onClick={restore} />}
+        : <Tool action="restore-node" target={node.id} label={t("恢复 ") + label} icon="history" onClick={restore} />}
     </article>
   )
 }
@@ -89,19 +90,19 @@ export function BookmarkMenu({ menu }: { menu: Menu }) {
 
   function move(offset: -1 | 1) {
     const changes = reorder(siblings, pos, offset)
-    if (changes.length) void run(apply(changes), '顺序已更新')
+    if (changes.length) void run(apply(changes), t("顺序已更新"))
   }
   function trash() {
     const group = index.subtree(node)
     const label = '「' + displayBookmarkUrl(node.title || node.url) + '」'
     const description = group.length > 1
-      ? '及其中的 ' + (group.length - 1) + ' 个子项都会移入回收站。可在回收站中恢复。'
-      : '将从此空间移除，可在回收站中恢复。'
+      ? t("及其中的 ") + (group.length - 1) + t(" 个子项都会移入回收站。可在回收站中恢复。")
+      : t("将从此空间移除，可在回收站中恢复。")
     const deletedAt = Date.now()
     edit({
-      kind: 'confirm', title: '移入回收站？', message: label + description, submit: '移入回收站',
+      kind: 'confirm', title: t("移入回收站？"), message: label + description, submit: t("移入回收站"),
       command: apply(group.map(before => ({ before, after: { ...before, deletedAt } }))),
-      success: '已移入回收站',
+      success: t("已移入回收站"),
     })
   }
 
@@ -109,23 +110,23 @@ export function BookmarkMenu({ menu }: { menu: Menu }) {
     <div id="menu" ref={ref} onClick={() => setMenu(null)}>
       <Button data-act="edit" data-id={node.id} onClick={() => edit({
         kind: 'node', type: node.type, before: node, spaceId: node.spaceId, parentId: node.parentId,
-      })}><Icon name="edit" />编辑与移动</Button>
+      })}><Icon name="edit" />{t("编辑与移动")}</Button>
       {index.canTransfer &&
         <Button data-act="move-to-space" data-id={node.id} onClick={() => edit({ kind: 'transfer', ids: [node.id] })}>
-          <Icon name="space" />移动到其他空间
+          <Icon name="space" />{t("移动到其他空间")}
         </Button>}
       {node.type === 'bookmark' &&
         <Button data-act="copy-url" data-id={node.id} onClick={() => copy(node.url)}>
-          <Icon name="copy" />复制网址
+          <Icon name="copy" />{t("复制网址")}
         </Button>}
       <Button data-act="up" data-id={node.id} disabled={pos <= 0} onClick={() => move(-1)}>
-        <Icon name="up" />上移
+        <Icon name="up" />{t("上移")}
       </Button>
       <Button data-act="down" data-id={node.id} disabled={pos < 0 || pos + 1 >= siblings.length} onClick={() => move(1)}>
-        <Icon name="down" />下移
+        <Icon name="down" />{t("下移")}
       </Button>
       <Button data-act="delete" data-id={node.id} className="red" onClick={trash}>
-        <Icon name="trash" />移入回收站
+        <Icon name="trash" />{t("移入回收站")}
       </Button>
     </div>
   )
@@ -135,26 +136,26 @@ function NoBookmarks() {
   const { query, route, globalSearch, index, add, edit } = useWorkspace()
   const { folder, space } = route
   if (query.trim()) return (
-    <Empty title="没有匹配的收藏" hint="换个关键词，或在全部收藏中搜索。">
-      {space && <Button data-act="global-search" onClick={globalSearch}><Icon name="search" />在全部收藏中搜索</Button>}
+    <Empty title={t("没有匹配的收藏")} hint={t("换个关键词，或在全部收藏中搜索。")}>
+      {space && <Button data-act="global-search" onClick={globalSearch}><Icon name="search" />{t("在全部收藏中搜索")}</Button>}
     </Empty>
   )
-  if (route.page === 'trash') return <Empty title="回收站是空的" hint="移入回收站的书签和文件夹可以在这里恢复。" />
+  if (route.page === 'trash') return <Empty title={t("回收站是空的")} hint={t("移入回收站的书签和文件夹可以在这里恢复。")} />
   if (index.bySpace.size === 0) return (
-    <Empty title="创建你的第一个空间" hint="用空间把工作和家庭收藏分开。">
+    <Empty title={t("创建你的第一个空间")} hint={t("用空间把工作和家庭收藏分开。")}>
       <Button data-act="new-space" className="primary" onClick={() => edit({ kind: 'space' })}>
-        <Icon name="plus" />新建空间
+        <Icon name="plus" />{t("新建空间")}
       </Button>
     </Empty>
   )
   return (
-    <Empty title={folder ? '文件夹还是空的' : space ? '这个空间还没有收藏' : '收藏常用网站，从这里开始'}
-      hint={folder ? '添加书签，或继续建立子文件夹。' : '书签保存在本机，工作和生活各有空间。'}>
+    <Empty title={folder ? t("文件夹还是空的") : space ? t("这个空间还没有收藏") : t("收藏常用网站，从这里开始")}
+      hint={folder ? t("添加书签，或继续建立子文件夹。") : t("书签保存在本机，工作和生活各有空间。")}>
       <Button data-act="add" className="primary" onClick={() => add('bookmark')}>
-        <Icon name="plus" />添加书签
+        <Icon name="plus" />{t("添加书签")}
       </Button>
       {!folder && <Button data-act="new-space" onClick={() => edit({ kind: 'space' })}>
-        <Icon name="space" />新建空间
+        <Icon name="space" />{t("新建空间")}
       </Button>}
     </Empty>
   )
@@ -179,11 +180,11 @@ export function Bookmarks() {
   const { space, folder } = route
   const search = query.trim().toLowerCase()
   const trash = !search && route.page === 'trash'
-  const title = search ? '搜索结果' : trash ? '回收站' : folder?.title || space?.name || '全部收藏'
+  const title = search ? t("搜索结果") : trash ? t("回收站") : folder?.title || spaceLabel(space) || t("全部收藏")
   const groups = useMemo(() => visibleGroups(index, route, search), [index, route, search])
   const total = groups.reduce((n, group) => n + group.rows.length, 0)
-  const count = search || trash || folder ? total + ' 项' :
-    (space ? index.counts.get(space.id) ?? 0 : index.count) + ' 个书签'
+  const count = search || trash || folder ? total + t(" 项") :
+    (space ? index.counts.get(space.id) ?? 0 : index.count) + t(" 个书签")
   const isPublic = !!space && space.id === index.publicSpace?.id
   const publicSection = !search && !trash && !folder && !isPublic && index.publicSpace
   const ownItems = space ? index.branch(space.id, folder?.id).length : total
@@ -193,7 +194,7 @@ export function Bookmarks() {
       {folder && space && !search && (
         <div className="crumbs">
           <Button data-act="space" data-id={space.id} className="link"
-            onClick={() => visit('space', space.id)}>{space.name}</Button>
+            onClick={() => visit('space', space.id)}>{spaceLabel(space)}</Button>
           {index.parents(folder).map(p => <Fragment key={p.id}>
             <Icon name="arrow" />
             <Button data-act="folder" data-id={p.id} className="link"
@@ -204,40 +205,40 @@ export function Bookmarks() {
       )}
       <Heading title={title} count={total ? count : undefined}>
         {search ? (
-          <Button data-act="clear" onClick={() => setQuery('')}><Icon name="close" />清空搜索</Button>
+          <Button data-act="clear" onClick={() => setQuery('')}><Icon name="close" />{t("清空搜索")}</Button>
         ) : !trash && (
           <>
-            {space && !folder && !isPublic && <Tool action="rename" target={space.id} label="重命名空间" icon="edit"
+            {space && !folder && !isPublic && <Tool action="rename" target={space.id} label={t("重命名空间")} icon="edit"
               onClick={() => edit({ kind: 'space', before: space })} />}
-            <Button data-act="new-folder" onClick={() => add('folder')}><Icon name="mkdir" />新建文件夹</Button>
+            <Button data-act="new-folder" onClick={() => add('folder')}><Icon name="mkdir" />{t("新建文件夹")}</Button>
           </>
         )}
         {!trash && ownItems > 0 && index.canTransfer &&
-          <Button data-act="bulk" onClick={() => setManaging(true)}><Icon name="list" />批量管理</Button>}
+          <Button data-act="bulk" onClick={() => setManaging(true)}><Icon name="list" />{t("批量管理")}</Button>}
         {total > 0 && <div className="layout">
           {(['grid', 'list'] as const).map(mode => (
             <Tool key={mode} action="layout" icon={mode} target={mode}
-              label={mode === 'grid' ? '卡片视图' : '列表视图'}
+              label={mode === 'grid' ? t("卡片视图") : t("列表视图")}
               className={layout === mode ? 'selected' : ''} onClick={() => setLayout(mode)} />
           ))}
         </div>}
       </Heading>
       {data.publicConflict && !folder && !trash && !search && (
-        <p className="public-note">已有自建空间使用了公共空间的 ID，已保留原有分类。请先核对空间，暂时无法跨空间移动。</p>
+        <p className="public-note">{t("已有自建空间使用了公共空间的 ID，已保留原有分类。请先核对空间，暂时无法跨空间移动。")}</p>
       )}
       {isPublic && !folder && !search && (
         <p className="public-note">
-          公共收藏会显示在每个空间首页。仅固定在当前浏览器的书签，请在扩展中管理。
+          {t("公共收藏会显示在每个空间首页。仅固定在当前浏览器的书签，请在扩展中管理。")}
         </p>
       )}
       {publicSection && space && !index.branch(publicSection.id).length && (
         <div className="public-empty row">
           <Button data-act="space" data-id={publicSection.id} className="link"
             onClick={() => visit('space', publicSection.id)}>
-            <Icon name="bookmark" />{publicSection.name}<Icon name="arrow" />
+            <Icon name="bookmark" />{spaceLabel(publicSection)}<Icon name="arrow" />
           </Button>
           <Button className="link" data-act="add" data-id={publicSection.id}
-            onClick={() => add('bookmark', publicSection.id)}><Icon name="plus" />添加公共书签</Button>
+            onClick={() => add('bookmark', publicSection.id)}><Icon name="plus" />{t("添加公共书签")}</Button>
         </div>
       )}
       {!total && <NoBookmarks />}
@@ -249,10 +250,10 @@ export function Bookmarks() {
               <Button className="section-link link" data-act="space" data-id={group.space.id}
                 onClick={() => visit('space', group.space?.id)}>
                 <SpaceMark space={group.space} />
-                <span className="ellipsis">{group.space.name}</span><Icon name="arrow" />
-                {group.space.id === index.publicSpace?.id && <small>各空间可见</small>}
+                <span className="ellipsis">{spaceLabel(group.space)}</span><Icon name="arrow" />
+                {group.space.id === index.publicSpace?.id && <small>{t("各空间可见")}</small>}
               </Button>
-              <Tool action="add" icon="plus" target={group.space.id} label={'添加到 ' + group.space.name}
+              <Tool action="add" icon="plus" target={group.space.id} label={t("添加到 ") + spaceLabel(group.space)}
                 onClick={() => add('bookmark', group.space?.id)} />
             </div>
           )}
@@ -263,8 +264,8 @@ export function Bookmarks() {
       ))}
       {publicSection && space && total > 0 && ownItems === 0 &&
         <div className="public-empty row">
-          <span className="ellipsis">{space.name} 还没有专属收藏</span>
-          <Button className="link" onClick={() => add('bookmark')}><Icon name="plus" />添加书签</Button>
+          <span className="ellipsis">{spaceLabel(space)} {t("还没有专属收藏")}</span>
+          <Button className="link" onClick={() => add('bookmark')}><Icon name="plus" />{t("添加书签")}</Button>
         </div>}
       <More total={total} />
     </>

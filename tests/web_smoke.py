@@ -268,6 +268,8 @@ def history(ui, inner):
     ui.add("After snapshot", "https://example.org/draft")
     ui.nav("历史快照")
     button(ui.view.locator("article").filter(has_text="手动备份"), "恢复快照").click()
+    expect(ui.dialog.locator('[data-testid="restore-counts"]')).to_be_visible()
+    expect(ui.dialog).to_contain_text("After snapshot")
     ui.save()
     expect(ui.view.get_by_text("恢复快照前", exact=True)).to_be_visible()
     ui.nav("回收站")

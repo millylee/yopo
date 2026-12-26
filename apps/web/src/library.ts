@@ -1,10 +1,11 @@
+import { t, locale } from './i18n.ts'
 import type { Change, NodeRecord, Space, SpaceSync, WebCommand, WebState } from '@yopo/protocol'
 
 export type Page = 'all' | 'space' | 'sync' | 'history' | 'trash' | 'workspaces' | 'organize'
 export type Route = { page: Page; space?: Space; folder?: NodeRecord }
 export type Layout = 'grid' | 'list'
 
-export const formatTime = (ms: number) => new Date(ms).toLocaleString('zh-CN', { hour12: false })
+export const formatTime = (ms: number) => new Date(ms).toLocaleString(locale(), { hour12: false })
 export const spaceIcon = (id: string) => id === 'home' || id === 'work' ? id : 'space'
 
 export function bookmarkLink(value: string): URL | null {
@@ -35,7 +36,7 @@ export function hasBookmarkUserInfo(text: string) {
 
 export function bookmarkURL(text: string) {
   const url = bookmarkInput(text)
-  if (!url) throw new Error('请填写有效的 HTTP 或 HTTPS 网址。')
+  if (!url) throw new Error(t("请填写有效的 HTTP 或 HTTPS 网址。"))
   return url
 }
 
@@ -123,7 +124,7 @@ export function buildIndex({ spaces, nodes, sync, defaultSync, publicConflict, t
       const { node, depth } = next
       options.push({
         id: node.id,
-        label: '　'.repeat(Math.min(depth, 12)) + '└ ' + (node.title || '未命名'),
+        label: '　'.repeat(Math.min(depth, 12)) + '└ ' + (node.title || t("未命名")),
       })
       const children = branch(spaceId, node.id)
       for (let i = children.length - 1; i >= 0; i--) stack.push({ node: children[i], depth: depth + 1 })
@@ -168,7 +169,17 @@ export function visibleGroups(index: Index, route: Route, search: string): Group
 }
 
 export function matchesSearch(node: NodeRecord, search: string) {
-  return (node.title + ' ' + node.url).toLowerCase().includes(search)
+  // Do not make URL userinfo discoverable by entering parts of a password.
+  const redacted = (text: string) => {
+    if (!text.includes('@')) return text
+    const url = bookmarkLink(text)
+    if (!url?.username && !url?.password) return text
+    url.username = ''
+    url.password = ''
+    return url.href
+  }
+  const text = (redacted(node.title) + ' ' + redacted(node.url)).normalize('NFKC').toLowerCase()
+  return search.normalize('NFKC').toLowerCase().trim().split(/\s+/).every(term => text.includes(term))
 }
 
 export function parseRoute(hash: string, index: Index): Route {

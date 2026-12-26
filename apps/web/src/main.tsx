@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { NodeRecord } from '@yopo/protocol'
@@ -50,13 +51,13 @@ function App() {
     return <div className="page">
       <div className="brand"><Logo dark={dark} /></div>
       {banner}
-      {!connectionError && <div className="empty" role="status">正在连接本地服务…</div>}
+      {!connectionError && <div className="empty" role="status">{t("正在连接本地服务…")}</div>}
     </div>
   }
 
   function edit(next: Editor) {
     if (busy || connectionError) {
-      notify(busy ? '正在处理上一项操作，请稍候。' : '请先重新连接本地服务。')
+      notify(busy ? t("正在处理上一项操作，请稍候。") : t("请先重新连接本地服务。"))
       return
     }
     dismiss()

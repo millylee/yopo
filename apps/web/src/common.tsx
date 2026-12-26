@@ -1,3 +1,4 @@
+import { t } from './i18n.ts'
 import { Button, Icon, type IconName } from '@yopo/ui'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react'
 import type { WebCommand } from '@yopo/protocol'
@@ -46,7 +47,7 @@ export function More({ total }: { total: number }) {
   const { limit, more } = useWorkspace()
   if (total <= limit) return null
   return <div className="actions"><Button data-act="more" onClick={more}>
-    <Icon name="down" />显示更多 · 剩余 {total - limit} 项
+    <Icon name="down" />{t("显示更多 · 剩余")} {total - limit} {t("项")}
   </Button></div>
 }
 
@@ -100,14 +101,14 @@ export function Dialog({ title, save, destructive = false, disabled = false, pre
       <form id="editor" autoComplete="off" onSubmit={handleSubmit}>
         <div className="row">
           <h2 id="dialog-title">{title}</h2>
-          <Tool action="cancel" label="关闭" icon="close" onClick={cancel} />
+          <Tool action="cancel" label={t("关闭")} icon="close" onClick={cancel} />
         </div>
         <div id="fields" inert={busy}>{children}</div>
         <div id="error" role="alert" hidden={!error}>{error}</div>
         <div className="actions">
-          <Button data-act="cancel" disabled={busy} onClick={cancel}>取消</Button>
+          <Button data-act="cancel" disabled={busy} onClick={cancel}>{t("取消")}</Button>
           <Button type="submit" id="save" disabled={busy || disabled}
-            className={destructive ? 'primary destructive' : 'primary'}>{busy ? '处理中…' : save}</Button>
+            className={destructive ? 'primary destructive' : 'primary'}>{busy ? t("处理中…") : save}</Button>
         </div>
       </form>
     </dialog>
