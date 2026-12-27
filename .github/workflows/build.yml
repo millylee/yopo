@@ -7,6 +7,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      rehearsal_tag:
+        description: Optional version to rehearse without tagging, releasing or submitting
+        type: string
+        default: ''
       experimental_cli:
         description: Build unsigned experimental CLI archives for Linux and macOS
         type: boolean
@@ -19,6 +23,7 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: always
   YOPO_TRAY: '0'
+  YOPO_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.rehearsal_tag || '' }}
 
 jobs:
   windows:
@@ -28,6 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check release scripts and apply the build version
+        run: |
+          python -m unittest discover -s scripts/ci -p "test_*.py"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/ci/release_version.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -89,6 +99,9 @@ jobs:
           } else {
             python scripts/ci/artifacts.py
           }
+      - name: Rebuild Firefox from the submitted source archive
+        if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && github.ref_protected)
+        run: python scripts/ci/check_amo.py
       - name: Upload file inventory and checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -122,6 +135,7 @@ jobs:
           persist-credentials: false
       - name: Build the CLI with the checked-in web assets
         run: |
+          python3 scripts/ci/release_version.py
           rustup toolchain install stable --profile minimal
           cargo +stable build --release --locked
           ./target/release/yopo --help

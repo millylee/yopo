@@ -16,6 +16,8 @@ import tarfile
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from release_version import MANIFESTS, Release, check_checkout
+
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
@@ -38,8 +40,11 @@ def version():
     check(json.loads((ROOT / "apps/web/package.json").read_bytes())["version"] == value, "Web version mismatch")
     check(tomllib.loads((ROOT / "Cargo.toml").read_text("utf8"))["package"]["version"] == value,
           "Daemon version mismatch")
+    tag = os.getenv("YOPO_RELEASE_TAG")
     if os.getenv("GITHUB_REF_TYPE") == "tag":
-        check(os.environ["GITHUB_REF_NAME"] == "v" + value, "Tag must match all component versions")
+        check(tag == os.environ["GITHUB_REF_NAME"], "Build must come from the requested tag")
+    if tag:
+        check(Release.parse(tag).version == value, "Tag must match all component versions")
     return value
 
 
@@ -118,16 +123,57 @@ def windows(output, release, target_dir):
     # Only committed source and build inputs. Do not distribute the Windows
     # preview public key, generated bundles or developer settings for review.
     source = output / f"yopo-{release}-source.zip"
-    git("archive", "--format=zip", f"--output={source}", "HEAD", "--",
+    raw = git_bytes_archive(
         "README.md", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
         "apps/extension", "apps/web", "packages", "assets/brand", "scripts",
-        "src", "Cargo.toml", "Cargo.lock", "build.rs", "tests", "docs",
+        "src", "Cargo.toml", "Cargo.lock", "build.rs", "tests", "docs", "LICENSE",
         ":(exclude)apps/web/app.js", ":(exclude)apps/web/styles.css", ":(exclude)apps/web/index.html")
+    with ZipFile(raw) as original, ZipFile(source, "x", compression=ZIP_DEFLATED) as dest:
+        for name in original.namelist():
+            if not name.endswith("/"):
+                dest.writestr(name, (ROOT / name).read_bytes() if name in MANIFESTS else original.read(name))
     with ZipFile(source) as archive:
         check_archive(archive)
         for name in ("pnpm-lock.yaml", "apps/extension/wxt.config.ts", "packages/bookmark-core/src/bridge.ts",
                      "apps/extension/src/entrypoints/background.ts", "apps/extension/package.json"):
             check(archive.read(name) == (ROOT / name).read_bytes(), f"Dirty or missing source: {name}")
+        amo_source(archive, output / f"yopo-{release}-amo-source.zip")
+
+    # Keep a stable name for /releases/latest/download. The release tag and
+    # extracted directory identify the version. Never bundle the preview key.
+    folder = f"Yopo-{release}-Windows-x64-Store"
+    companion = output / "Yopo-Windows-x64-Store.zip"
+    with ZipFile(companion, "x", compression=ZIP_DEFLATED) as archive:
+        for path in (binary, ROOT / "scripts/register-host.ps1", ROOT / "LICENSE"):
+            member = "scripts/register-host.ps1" if path.suffix == ".ps1" else path.name
+            archive.write(path, f"{folder}/{member}")
+        guide = (ROOT / "scripts/ci/companion.txt").read_text(encoding="utf8")
+        archive.writestr(f"{folder}/README.txt", guide.replace("{version}", release).encode("utf-8-sig"))
+    with ZipFile(companion) as archive:
+        check_archive(archive)
+        check(archive.read(f"{folder}/yopo.exe") == binary.read_bytes(), "Different companion binary")
+
+
+def git_bytes_archive(*paths):
+    return io.BytesIO(subprocess.check_output(["git", "archive", "--format=zip", "HEAD", "--", *paths], cwd=ROOT))
+
+
+def amo_source(source, output):
+    """Only include inputs needed to reproduce the extension in an empty workspace."""
+    with ZipFile(output, "x", compression=ZIP_DEFLATED) as review:
+        for name in source.namelist():
+            if (name in {"LICENSE", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
+                         "apps/web/package.json", "apps/extension/package.json",
+                         "apps/extension/tsconfig.json", "apps/extension/wxt.config.ts"}
+                    or name.startswith(("apps/extension/src/", "apps/extension/public/"))
+                    or re.fullmatch(r"packages/[a-z-]+/(src/.+|tsconfig.json|package.json)", name)
+                    or re.fullmatch(r"assets/brand/yopo-(pip-(16|32|48|128)\.png|round-(light|dark)\.svg)", name)):
+                review.writestr(name, source.read(name))
+        review.writestr("README.md", source.read("scripts/ci/amo-build.md"))
+    with ZipFile(output) as review:
+        check_archive(review)
+        check(review.read("apps/extension/package.json") == (EXT / "package.json").read_bytes(),
+              "Reviewer sources do not match the release")
 
 
 def experimental(output, release, target_dir):
@@ -173,7 +219,8 @@ def main():
                         help="Cargo build directory, relative to the repository root or absolute")
     args = parser.parse_args()
     release = version()
-    check(not git("status", "--porcelain", "--untracked-files=no"), "Tracked files differ from the source commit")
+    tag = os.getenv("YOPO_RELEASE_TAG")
+    check_checkout(ROOT, Release.parse(tag) if tag else None)
     output = DIST / "ci"
     # Never mix stale files, partial builds or locally signed releases in CI.
     output.mkdir(parents=True, exist_ok=False)
@@ -183,7 +230,7 @@ def main():
     inventory = {}
     for file in sorted(output.iterdir()):
         inventory[file.name] = {"bytes": file.stat().st_size, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
-    report = {"version": release, "commit": git("rev-parse", "HEAD"), "unsigned": True, "files": inventory}
+    report = {"version": release, "tag": tag, "commit": git("rev-parse", "HEAD"), "unsigned": True, "files": inventory}
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8", newline="\n")
     checksums = "".join(f"{entry['sha256']}  {name}\n" for name, entry in inventory.items())
     (output / "SHA256SUMS").write_text(checksums, encoding="ascii", newline="\n")

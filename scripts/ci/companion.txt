@@ -1,0 +1,32 @@
+Yopo {version} | Windows x64 | Store companion
+
+This unsigned, portable download connects to the browser store extensions.
+Install Yopo from the store for your browser. Back up your native bookmarks
+before enabling any integration. To migrate from another extension ID, finish
+syncing and export a migration backup, then pause and disable the old copy.
+Do not let two extensions manage the same browser profile simultaneously.
+
+Extract the entire ZIP to a permanent folder. Open PowerShell in the folder
+containing yopo.exe. Review the script, then run the command for each browser
+you want to connect. Use your normal Windows account. The three browsers can
+share this one executable.
+
+  .\scripts\register-host.ps1 -Browser Chrome -Store
+  .\scripts\register-host.ps1 -Browser Edge -Store
+  .\scripts\register-host.ps1 -Browser Firefox -Store
+
+Start yopo.exe. Check the connection in the extension and preview your
+folders. If an earlier registration conflicts, stop and see the migration
+guide. When upgrading, keep the same path and stop the previous app first.
+To disconnect, pause that extension and add -Unregister to its command above.
+Unregistering preserves the local database and browser bookmarks.
+
+商店版请按上方命令注册对应的浏览器。先导出书签，完成同步并暂停旧扩展，
+不要让新旧扩展同时管理同一份书签。升级前停止旧服务，保留原程序路径。
+
+商店版請依上方指令註冊對應的瀏覽器。先匯出書籤，完成同步並暫停舊版，
+避免兩個擴充功能同時管理相同的書籤。升級前停止舊服務，保留原程式路徑。
+
+https://yopo.milly.me/#setup
+https://github.com/millylee/yopo/blob/main/docs/operations.md
+https://github.com/millylee/yopo/issues
