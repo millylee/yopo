@@ -2,6 +2,7 @@ import { spaceLabel, messageText } from '../../presentation';
 import { Button, displayBookmarkUrl, Icon } from '@yopo/ui';
 import { t, currentLocale } from '../../i18n';
 import { useState } from 'react';
+import { Capture } from './Capture';
 import type { MigrationPreview, PopupRequest, Preview, Scope, Status } from '@yopo/protocol';
 
 type Actions = { send: (message: PopupRequest) => void };
@@ -658,6 +659,9 @@ export function Manage({
   } = state;
   const blocked = Boolean(scopeIssue);
   const reviewLocked = Boolean(blocked || paused || job || pending || state.accountOffline);
+  const [capturing, capture] = useState(false);
+  const quickDisabled = Boolean(reviewLocked || review || missing.length);
+  if (capturing && !quickDisabled) return <Capture close={() => capture(false)} />;
   const choices = [...spaces, ...newSpaces];
   const bound = new Set(spaces.map((s) => s.id));
   function approve() {
@@ -761,10 +765,13 @@ export function Manage({
       </div>
       <Button
         id="quick"
-        disabled={blocked || paused || !!(review || job || pending || missing.length || state.accountOffline)}
+        disabled={quickDisabled}
         onClick={() => send({ cmd: 'quickPreview' })}
       >
         ＋ {t('收藏当前网页', '收藏目前網頁', 'Save current page')}
+      </Button>
+      <Button id="capture-open" className="text" disabled={quickDisabled} onClick={() => capture(true)}>
+        {t('为已收藏网页截取封面', '為已收藏網頁擷取封面', 'Capture cover for a saved page')}
       </Button>
       {spaces.some((s) => s.id === active && s.archived) && (
         <p className="entry-note">

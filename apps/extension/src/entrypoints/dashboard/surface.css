@@ -278,6 +278,10 @@ section h2 small {
   color: var(--mint);
   background: color-mix(in srgb, var(--mint) 12%, var(--paper));
 }
+.glyph img {
+  object-fit: contain;
+  border-radius: 6px;
+}
 .name {
   min-width: 0;
 }

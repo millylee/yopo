@@ -2,50 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { browser } from 'wxt/browser'
 import { BrandLogo, Icon, displayBookmarkUrl } from '@yopo/ui'
-import { orderedForest } from '@yopo/sdk'
-import type { Binding, NodeRecord, Space } from '@yopo/protocol'
+import type { NodeRecord } from '@yopo/protocol'
+import { localFields, visibleNavigation, type LocalNavigation } from '../../navigation'
 import { currentLocale, initializeLocale, t } from '../../i18n'
 import './surface.css'
 
-type Snapshot = {
-  binding?: Binding
-  available?: Space[]
+type Snapshot = LocalNavigation & {
   lastSync?: number
   paused?: boolean
   job?: unknown
-  transferVersion?: number
-  publicConflict?: boolean
-  dashboardPublic?: boolean
   dashboardNewTab?: boolean
 }
 const fields: (keyof Snapshot)[] = [
-  'binding',
-  'available',
+  ...localFields,
+  'navigationCache',
   'lastSync',
   'paused',
   'job',
-  'transferVersion',
-  'publicConflict',
-  'dashboardPublic',
   'dashboardNewTab',
 ]
 async function read() {
   return (await browser.storage.local.get(fields)) as Snapshot
-}
-
-function indexOf(state: Snapshot) {
-  const b = state.binding
-  if (!b) return
-  const shared =
-    state.transferVersion === 1 && !state.publicConflict && !b.spaces.some((s) => s.id === 'public')
-  const meta = state.available ?? b.spaces
-  const spaces = meta.filter((s) => b.spaces.some((p) => s.id === p.id) && !s.archived)
-  const visible = new Set(spaces.map((s) => s.id))
-  if (shared && state.dashboardPublic !== false) visible.add('public')
-  // This page never reads the browser tree, calls the host, or requests favicons.
-  const links = b.links.concat(b.accountOffline ? [] : (b.peer?.links ?? []))
-  const tree = orderedForest(links.map((l) => l.node).filter((n) => visible.has(n.spaceId)))
-  return { tree, spaces, active: visible.has(b.active) ? b.active : spaces[0]?.id, shared }
 }
 
 function Shelf({ state }: { state: Snapshot }) {
@@ -57,14 +34,16 @@ function Shelf({ state }: { state: Snapshot }) {
   const input = useRef<HTMLInputElement>(null)
   const view = useMemo(() => {
     try {
-      return indexOf(state)
+      return visibleNavigation(state)
     } catch {
       return null
     }
   }, [state])
   const space = view?.spaces.find((s) => s.id === (selected || view.active)) ?? view?.spaces[0]
   const tree = view?.tree
-  const current = tree?.byId.get(folder)
+  const candidate = tree?.byId.get(folder)
+  const current = candidate?.type === 'folder' &&
+    (candidate.spaceId === space?.id || (view?.shared && candidate.spaceId === 'public')) ? candidate : undefined
   const trail: NodeRecord[] = []
   for (let n = current; n; n = n.parentId ? tree?.byId.get(n.parentId) : undefined) trail.unshift(n)
   const term = query.trim().toLowerCase()
@@ -96,8 +75,9 @@ function Shelf({ state }: { state: Snapshot }) {
         title: t('搜索结果', '搜尋結果', 'Results'),
         items: tree.rows.filter(
           (n) =>
-            (n.spaceId === space.id || n.spaceId === 'public') &&
-            [n.title, displayBookmarkUrl(n.url)].some((s) => s.toLowerCase().includes(term)),
+            (n.spaceId === space.id || (view?.shared && n.spaceId === 'public')) &&
+            [n.title, displayBookmarkUrl(n.url), view?.details.get(n.id)?.description]
+              .some((s) => s?.toLowerCase().includes(term)),
         ),
       })
     } else if (current) {
@@ -131,6 +111,8 @@ function Shelf({ state }: { state: Snapshot }) {
       return null
     }
     if (!['https:', 'http:'].includes(url.protocol)) return null
+    const detail = view?.details.get(n.id)
+    const description = detail?.description?.replace(/https?:\/\/\S+/gi, displayBookmarkUrl)
     return (
       <a
         className="tile"
@@ -138,15 +120,17 @@ function Shelf({ state }: { state: Snapshot }) {
         href={url.href}
         target={state.dashboardNewTab ? '_blank' : '_self'}
         rel="noopener noreferrer"
-        title={label + ' · ' + displayBookmarkUrl(n.url)}
+        title={[label, description, displayBookmarkUrl(n.url)].filter(Boolean).join(' · ')}
       >
         <span className="glyph letter">
-          {Array.from(url.hostname.replace(/^www\./, ''))
+          {detail?.icon ? <img src={detail.icon} width="28" height="28" alt="" loading="lazy" /> :
+            Array.from(url.hostname.replace(/^www\./, ''))
             .at(0)
             ?.toUpperCase()}
         </span>
         <span className="name">
           <b>{label}</b>
+          {description && <small>{description}</small>}
           <small>{url.host}</small>
         </span>
       </a>
@@ -204,7 +188,7 @@ function Shelf({ state }: { state: Snapshot }) {
           {!!trail.length && !term && (
             <div className="crumbs">
               <button className="plain" onClick={() => jump()}>
-                {current?.spaceId === 'public' ? publicName : space?.name}
+                {view?.shared && current?.spaceId === 'public' ? publicName : space?.name}
               </button>
               {trail.map((n) => (
                 <span key={n.id}>
@@ -222,7 +206,7 @@ function Shelf({ state }: { state: Snapshot }) {
               <img src="/icons/128.png" width="76" height="76" alt="" />
               <h1>{t('离线导航', '離線導覽', 'Offline bookmarks')}</h1>
               <p>
-                {view === null
+                {view === null || state.navigationBlocked
                   ? t(
                       '本机记录暂不可用，请打开扩展核对。',
                       '本機紀錄暫時無法使用，請開啟擴充功能確認。',
@@ -282,12 +266,17 @@ async function start() {
   await initializeLocale()
   document.title = t('书签空间', '書籤空間', 'Bookmark spaces') + ' · Yopo'
   const root = createRoot(document.getElementById('root')!)
-  const render = async () => root.render(<Shelf state={await read()} />)
-  await render()
+  let generation = 0
+  const render = async () => {
+    const ticket = ++generation
+    const state = await read()
+    if (ticket === generation) root.render(<Shelf key={state.binding?.clientId} state={state} />)
+  }
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return
     if ('locale' in changes) location.reload()
     else if (fields.some((key) => key in changes)) void render()
   })
+  await render()
 }
 void start()

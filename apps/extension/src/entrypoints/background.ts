@@ -4,8 +4,12 @@ import { Bridge, NativeDragPending, ProfileRecovery } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
-import { badge, nativeWatcher, send, storage } from '../adapters/runtime'
+import { badge, nativeWatcher, storage } from '../adapters/runtime'
+import { cancelNavigationRefresh, observeNavigation, refreshNavigation } from '../adapters/navigationCache'
+import { captureRequest } from '../adapters/capture'
+import type { CaptureCommand } from '../navigation'
 import {
+  isObject,
   PUBLIC_SPACE,
   type ManagerRequest,
   type PopupRequest,
@@ -91,7 +95,7 @@ export default defineBackground(() => {
   )
   const bridge = new Bridge({
     storage,
-    send,
+    send: observeNavigation,
     api: tracked.api,
     beforeCapture: (tree, binding) => events.beforeCapture(tree, binding),
   })
@@ -103,6 +107,8 @@ export default defineBackground(() => {
       return { ...(await readStatus(undefined)), problem: '有未完成的书签恢复，请打开「恢复与迁移」继续。' }
     if (events.importNotice) return { ...(await readStatus(undefined)), problem: events.importNotice }
     const issue = await bridge.checkSource()
+    const { navigationBlocked } = await browser.storage.local.get('navigationBlocked')
+    if (!!navigationBlocked !== !!issue) await browser.storage.local.set({ navigationBlocked: !!issue })
     if (issue) {
       watcher.stop()
       await badge('Ⅱ')
@@ -143,6 +149,7 @@ export default defineBackground(() => {
         return {}
       }
       if (message.cmd === 'pause') {
+        cancelNavigationRefresh()
         watcher.stop()
         await storage.set({ paused: true })
         await badge('Ⅱ')
@@ -218,6 +225,8 @@ export default defineBackground(() => {
       await watcher.start()
       const result = await status()
       if (!result.scopeIssue) await badge(result.review ? '?' : '')
+      if (!result.scopeIssue && !result.paused && !result.job && !result.review && !result.pending)
+        void refreshNavigation().catch(() => { /* Optional cache, never fail or retry a bookmark operation. */ })
       return result
     } catch (error) {
       if (error instanceof NativeDragPending) {
@@ -268,12 +277,18 @@ export default defineBackground(() => {
     await watcher.start()
     return result
   }
-  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest, sender, respond) => {
+  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand, sender, respond) => {
     if (sender.id !== browser.runtime.id) return false
     const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
     const fromRestore = sender.url === new URL('/restore.html', browser.runtime.getURL('/')).href
     if (!fromManager && !fromRestore && sender.url !== browser.runtime.getURL('/popup.html')) return false
     const action = async () => {
+      if (message.cmd === 'captureCheck' || message.cmd === 'captureSave') {
+        if (fromManager || fromRestore) throw new Error('请求来源无效。')
+        await events.ready
+        if (events.pending) throw new Error('书签正在变化。')
+        return captureRequest(bridge, message)
+      }
       if (message.cmd === 'recoveryStatus' || message.cmd === 'recoveryExport' ||
           message.cmd === 'recoveryPreview' || message.cmd === 'recoveryApply' || message.cmd === 'recoveryResume') {
         if (!fromRestore) throw new Error('请求来源无效。')
@@ -296,7 +311,14 @@ export default defineBackground(() => {
     return true
   })
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local') events.sourceChanged(changes)
+    if (area !== 'local') return
+    events.sourceChanged(changes)
+    const next = changes.binding?.newValue, previous = changes.binding?.oldValue
+    if (changes.paused?.newValue || changes.navigationBlocked?.newValue ||
+        changes.dashboardPublic?.newValue === false ||
+        (isObject(previous) && (!isObject(next) || next.clientId !== previous.clientId ||
+          next.accountOffline !== previous.accountOffline)))
+      cancelNavigationRefresh()
   })
   api.onCreated.addListener(tracked.created)
   api.onChanged.addListener(tracked.changed)
