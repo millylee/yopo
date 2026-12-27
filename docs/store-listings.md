@@ -73,10 +73,11 @@ Data stays on your device by default. If you enable WebDAV or S3-compatible stor
 
 ## 截图题注
 
-以下题注按场景对应各语言目录 `zh-CN/`、`zh-TW/`、`en/`。Firefox 共用截图时仅翻译题注。没有启用新标签页替换的构建以「离线导航」介绍第四张图。
+0.9.0 各渠道统一使用[英文推广素材](../scripts/marketing/README.md)，按商店语言选择以下题注。首图左侧为两种书签栏的示意，右侧为实际扩展弹窗。默认没有接管新标签页的构建以「离线导航」介绍最后一张图。
 
 | 素材 | 简体中文 | 繁體中文 | English |
 | --- | --- | --- | --- |
+| `00-switch` | 在工作与家庭书签栏之间切换，公共收藏两边可见 | 切換工作與家庭書籤列，兩邊皆可使用共用書籤 | Switch between work and home while keeping shared links in both spaces |
 | `01-library` | 在本机导航页浏览个人空间和公共收藏 | 在本機導覽頁瀏覽個人空間與共用書籤 | Browse your own spaces and shared bookmarks in the local web app |
 | `02-organize` | 按目录核对重复网址，选择要保留的副本 | 依資料夾核對重複網址，選擇要保留的副本 | Compare duplicate URLs by folder before deciding which copies to keep |
 | `03-manage` | 多选书签和文件夹，先核对再移动 | 多選書籤和資料夾，確認後再移動 | Select bookmarks and folders, then review the move |

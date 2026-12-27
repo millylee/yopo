@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Yopo · Switch spaces</title>
+<style>
+  * { box-sizing:border-box }
+  body { width:1280px; height:800px; margin:0; position:relative; overflow:hidden;
+    background:radial-gradient(ellipse at 87% 6%,#927eff,transparent 52%),
+      radial-gradient(ellipse at 34% 100%,#5835cb,transparent 59%),
+      linear-gradient(125deg,#301575,#5934d5 70%,#6139ec);
+    font:20px/1.42 "Segoe UI",Arial,sans-serif;color:white; }
+  main { position:absolute;inset:0;overflow:hidden; }
+  .orbit { position:absolute;left:78%;top:51%;width:930px;height:750px;border:2px solid #ddd7ff45;
+    border-radius:100%; transform:translate(-50%,-50%) rotate(-56deg); }
+  .orbit.second {width:1350px;height:556px;transform:translate(-50%,-50%) rotate(-57deg);border-color:#efe1ff36}
+  .pop { position:absolute; left:76%;top:50%; transform:translate(-50%,-50%) scale(1.28); background:white;
+    border-radius:17px; overflow:hidden; width:374px;box-shadow:0 36px 100px #20025b77,0 0 0 7px #ffffff28; }
+  iframe { width:374px;height:540px;display:block;border:0; }
+  .copy { position:absolute;left:82px;top:50%;transform:translateY(-50%);width:545px; }
+  h1 { font-size:74px;font-weight:750;line-height:1.06;letter-spacing:-2.6px;margin:0; }
+  h1 span { color:#a0ffe5; }
+  p { font-size:25px;letter-spacing:-.35px;line-height:1.45;font-weight:420;margin:26px 0 50px;color:#eeeaff;max-width:504px }
+  .bar { display:flex;align-items:center;background:#fff;color:#24203c;border-radius:15px;
+    height:74px;font-size:19px;font-weight:600;padding:0 22px 0 0;gap:24px;margin-top:18px;
+    box-shadow:0 12px 32px #28157e42; }
+  .bar b,.bar span {display:flex;gap:9px;align-items:center;white-space:nowrap}
+  .bar b { position:relative;justify-content:flex-start;gap:10px;width:108px;color:#5c36cd;padding-left:19px;
+    font-size:18px;letter-spacing:.1px;height:100%;background:#e9e4ff;border-radius:15px 0 0 15px}
+  .bar b::before { content:""; display:block; width:10px; height:10px; border-radius:50%; background:#724cec }
+  .bar svg {width:23px;height:23px}
+  .home b {color:#0a775f;background:#d6fcf1}
+  .home b::before {background:#17ac88}
+  .bar span {font-weight:500}
+  .foot { display:flex;align-items:center;gap:11px;font-size:17px;color:#ece8ff;margin-top:50px}
+  .foot svg {width:19px;height:19px}
+  .star { position:absolute;width:30px;height:30px;color:#9cfbe1;top:15%;left:51% }
+  .star.small { width:20px;height:20px;color:#ffe7af;top:76%;left:53% }
+</style>
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="folder" viewBox="0 0 24 24">
+      <path d="M2 7Q2 4 5 4H9L12 7H19Q22 7 22 10V17Q22 20 19 20H5Q2 20 2 17Z" fill="#eba133"/>
+      <rect x="2" y="9" width="20" height="11" rx="2.6" fill="#ffbd58"/>
+    </symbol>
+    <symbol id="shared" viewBox="0 0 24 24"><path fill="#7748e8" d="M5 4Q5 2 7 2H17Q19 2 19 4V22L12 17L5 22Z"/></symbol>
+    <symbol id="star" viewBox="0 0 32 32"><path d="M16 0C18 12 20 14 32 16C20 18 18 20 16 32C14 20 12 18 0 16C12 14 14 12 16 0Z" fill="currentColor"/></symbol>
+  </svg>
+  <div class="orbit"></div><div class="orbit second"></div>
+  <svg class="star"><use href="#star"/></svg><svg class="star small"><use href="#star"/></svg>
+  <div class="copy">
+    <h1>Switch between<br><span>work and home.</span></h1>
+    <p>Your bookmarks bar changes with each space. Shared links stay in both.</p>
+    <div class="bar">
+      <b>Work</b>
+      <span><svg><use href="#shared"/></svg>Calendar</span>
+      <span><svg><use href="#folder"/></svg>Projects</span>
+      <span><svg><use href="#folder"/></svg>Design</span>
+    </div>
+    <div class="bar home">
+      <b>Home</b>
+      <span><svg><use href="#shared"/></svg>Calendar</span>
+      <span><svg><use href="#folder"/></svg>Photos</span>
+      <span><svg><use href="#folder"/></svg>Recipes</span>
+    </div>
+    <div class="foot">
+      <svg viewBox="0 0 20 20" fill="currentColor"><path d="M1 1h8.3v8.3H1zm9.7 0H19v8.3h-8.3zM1 10.7h8.3V19H1zm9.7 0H19V19h-8.3z"/></svg>
+      Requires the Yopo desktop app for Windows.
+    </div>
+  </div>
+  <div class="pop"><iframe title="Yopo toolbar popup" src="popup.html"></iframe></div>
+</main>
+</body>
+</html>

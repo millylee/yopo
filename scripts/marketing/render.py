@@ -8,11 +8,13 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -39,7 +41,24 @@ def screenshot(page, name, size=SIZE):
         await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     }""")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
-    assert not any(token in page.locator("body").inner_text().lower() for token in
+    # innerText includes every option in a collapsed language picker.
+    # Inspect rendered labels and only the currently selected option.
+    copy = "\n".join(frame.evaluate("""() => {
+        const text = []
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const element = n.parentElement
+            if (element && !element.closest("select") && element.getClientRects().length)
+                text.push(n.textContent)
+        }
+        for (const el of document.querySelectorAll('select, input[placeholder]')) {
+            if (el.getClientRects().length) text.push(el.selectedOptions?.[0]?.textContent ?? el.placeholder)
+        }
+        return text.join(' ')
+    }""") for frame in page.frames)
+    if name.parent.name == "en":
+        assert not re.search(r"[\u3400-\u9fff]", copy), f"Untranslated text in {name}"
+    assert not any(token in copy.lower() for token in
                    ("users\\", "localhost:", "127.0.0.1", "undefined", "test-only", "dummy@", "administrator"))
     png = page.screenshot(type="png", animations="disabled", caret="hide", scale="device")
     assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",png[16:24]) == size
@@ -107,12 +126,16 @@ def extension_pages(pw, executable, build, locales):
                     "chrome_url_overrides","commands","content_scripts","externally_connectable"):
             manifest.pop(key, None)
         manifest_file.write_text(json.dumps(manifest), "utf8")
+        # This wrapper exists only in the temporary marketing profile. Embed
+        # the actual shipped popup; do not reproduce its contents in a mockup.
+        shutil.copyfile(HERE / "switch.html", extension / "switch.html")
         (extension / "fixture.js").write_text("""
         chrome.runtime.onMessage.addListener((message, sender, reply) => {
-          if (sender.id !== chrome.runtime.id || message.cmd !== 'manager') {
+          if (sender.id !== chrome.runtime.id || !['manager','status'].includes(message.cmd)) {
             reply({error:'This demo is read only.'}); return
           }
-          chrome.storage.local.get('demo').then(({demo})=>reply({result:demo}))
+          const key = message.cmd === 'status' ? 'toolbar' : 'demo'
+          chrome.storage.local.get(key).then(data=>reply({result:data[key]}))
           return true
         })
         """, encoding="utf8")
@@ -130,7 +153,35 @@ def extension_pages(pw, executable, build, locales):
             assert worker.evaluate("chrome.runtime.getManifest().permissions") == ["storage"]
             for locale in locales:
                 values = dict(extension_state(locale), demo=manager_state(locale))
+                toolbar_spaces = values["available"][:3]
+                owners = [n["node"]["spaceId"] for n in values["binding"]["links"]]
+                scope = {"public", *(s["id"] for s in toolbar_spaces)}
+                values["toolbar"] = dict(
+                    active="work", scope="local", spaces=toolbar_spaces, newSpaces=[],
+                    publicCount=owners.count("public"), count=sum(i in scope for i in owners),
+                    fixedCount=0, missing=[], pending=0,
+                    paused=False, lastSync=values["lastSync"])
                 worker.evaluate("async data => chrome.storage.local.set(data)", values)
+                if locale == "en":
+                    page = context.new_page()
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    page.emulate_media(color_scheme="light")
+                    page.goto(origin + "/switch.html")
+                    iframe = page.frame_locator("iframe")
+                    expect(iframe.locator("html")).to_have_attribute("lang", "en")
+                    expect(iframe.locator("#spaces [aria-pressed=true]")).to_contain_text("Work")
+                    expect(iframe.locator("#spaces button")).to_have_count(3)
+                    page.evaluate("""async () => {
+                      const f = document.querySelector('iframe')
+                      await f.contentDocument.fonts.ready
+                      f.style.height = Math.ceil(f.contentDocument.body.getBoundingClientRect().height) + 'px'
+                      const box = f.getBoundingClientRect()
+                      if (box.top < 16 || box.bottom > innerHeight - 16) throw Error('Popup does not fit')
+                      if (document.querySelector("h1").offsetHeight > 180) throw Error('Headline wraps')
+                      if (f.contentDocument.documentElement.scrollWidth > f.clientWidth) throw Error('Popup overflows')
+                    }""")
+                    screenshot(page, OUTPUT / "en/00-switch.png")
+                    page.close()
                 for scene, path, theme in [("03-manage","manage.html","light"),("04-newtab","dashboard.html","dark")]:
                     page = context.new_page()
                     page.set_default_timeout(8000)
@@ -161,24 +212,30 @@ def extension_pages(pw, executable, build, locales):
 
 def promos(browser):
     pip = base64.b64encode((BRAND/"yopo-pip.svg").read_bytes()).decode()
-    markup = (HERE/"brand.html").read_text("utf8").replace("{{PIP}}",pip)
+    wordmark = base64.b64encode((BRAND/"yopo-round-dark.svg").read_bytes()).decode()
+    markup = (HERE/"brand.html").read_text("utf8").replace("{{PIP}}",pip).replace("{{WORDMARK}}",wordmark)
     for width,height,filename in [(440,280,"promo-440x280.png"),(1400,560,"marquee-1400x560.png")]:
         with browser.new_context(viewport=dict(width=width,height=height),device_scale_factor=1,
                                  java_script_enabled=True,service_workers="block",offline=True) as context:
             context.route("**/*", lambda route:route.abort())
             page=context.new_page()
             page.set_content(markup)
-            assert not page.locator("body").inner_text().strip()
-            screenshot(page, OUTPUT/filename, (width,height))
+            expect(page.locator("h1 strong")).to_have_text("work and home.")
+            assert page.evaluate("""() => {
+                const copy = document.querySelector('.copy').getBoundingClientRect()
+                const disc = document.querySelector('.disc').getBoundingClientRect()
+                return copy.top > 0 && copy.bottom < innerHeight && copy.right + 5 < disc.left
+            }""")
+            screenshot(page, OUTPUT/"en"/filename, (width,height))
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--part", choices=["web","extension","brand","all"], default="all")
-    parser.add_argument("--locale", choices=LOCALES)
+    parser.add_argument("--locale", choices=LOCALES, default="en")
     parser.add_argument("--extension", type=Path, default=ROOT/"apps/extension/.output/chrome-mv3")
     args=parser.parse_args()
-    locales=[args.locale] if args.locale else LOCALES
+    locales=[args.locale]
     OUTPUT.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as pw:
         executable=os.getenv("YOPO_TEST_CHROMIUM") or pw.chromium.executable_path
@@ -195,6 +252,15 @@ def main():
                 browser.close()
         if args.part in ("extension","all"):
             extension_pages(pw,executable,args.extension.resolve(),locales)
+    if args.part == "all" and args.locale == "en":
+        version = json.loads((args.extension / "manifest.json").read_bytes())["version"]
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+        target = OUTPUT.parent / f"yopo-{version}-store-en.zip"
+        # An allowlist keeps previous locales and older assets out of the release.
+        with ZipFile(target, "w", compression=ZIP_DEFLATED) as bundle:
+            for name in ["promo-440x280", "marquee-1400x560", "00-switch", "01-library", "02-organize", "03-manage", "04-newtab"]:
+                bundle.write(OUTPUT / "en" / (name+".png"), name+".png")
+        print(target.relative_to(ROOT))
 
 
 if __name__=="__main__":
