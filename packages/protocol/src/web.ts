@@ -30,6 +30,8 @@ export interface SnapshotInfo {
 }
 
 export interface WebState {
+  navigationVersion?: number
+  navigationRevision?: number
   spacePrefsVersion?: number
   checkLinksVersion?: number
   locale?: 'zh-CN' | 'zh-TW' | 'en'

@@ -53,6 +53,9 @@ export function isWebState(value: unknown): value is WebState {
   return isObject(value) && value.ok === true && isRemoteState(value) && value.nextOffset == null &&
     (value.locale === undefined || ['zh-CN','zh-TW','en'].some(code=>value.locale===code)) &&
     (value.syncPaused === undefined || typeof value.syncPaused === 'boolean') &&
+    (value.navigationVersion === undefined || Number.isSafeInteger(value.navigationVersion)) &&
+    (value.navigationRevision === undefined || (typeof value.navigationRevision === 'number' &&
+      Number.isSafeInteger(value.navigationRevision) && value.navigationRevision >= 0)) &&
     (value.spacePrefsVersion === undefined || Number.isSafeInteger(value.spacePrefsVersion)) &&
     (value.checkLinksVersion === undefined || Number.isSafeInteger(value.checkLinksVersion)) &&
     (value.retention === undefined || (isObject(value.retention) && Number.isSafeInteger(value.retention.days))) &&

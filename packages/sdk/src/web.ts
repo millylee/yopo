@@ -1,10 +1,17 @@
 import {
   protocolVersion, requireCompatible, isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
   isLinkReport, type LinkCheck, type LinkReport, type PreviewResult, type WebCommand, type WebState,
+  isNavigationMeta, isNavImageBatch, isNavigationImages, isNavigationWrite, isNavigationResult,
+  type NavigationCommand, type NavigationMeta, type NavImageRequest, type NavigationImages,
+  type NavigationSave, type NavigationClearCache, type NavigationResult,
 } from '@yopo/protocol'
 
 export interface WebClient {
   state(): Promise<WebState>
+  navigationMeta(): Promise<NavigationMeta>
+  navigationImages(images: NavImageRequest[]): Promise<NavigationImages>
+  navigationSave(command: NavigationSave): Promise<NavigationResult>
+  navigationClearCache(command: NavigationClearCache): Promise<NavigationResult>
   preview<C extends PreviewCommand>(cmd: C): Promise<PreviewResult<C>>
   checkLinks(cmd: LinkCheck): Promise<LinkReport>
   command(command: WebCommand): Promise<CommandResult>
@@ -12,7 +19,7 @@ export interface WebClient {
 
 /** Only the daemon serving the page can receive bookmark and credential writes. */
 export function createWebClient(transport: typeof fetch = globalThis.fetch): WebClient {
-  async function request(command?: WebCommand | PreviewCommand | LinkCheck): Promise<unknown> {
+  async function request(command?: WebCommand | PreviewCommand | LinkCheck | NavigationCommand): Promise<unknown> {
     const headers: Record<string, string> = { 'X-Yopo': '1', 'X-Yopo-Protocol': String(protocolVersion) }
     if (command) headers['Content-Type'] = 'application/json'
     const options: RequestInit = {
@@ -42,7 +49,26 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
     }
     return data
   }
+  async function writeNavigation(command: NavigationSave | NavigationClearCache) {
+    if (!isNavigationWrite(command)) throw new Error('请核对导航设置和图片格式。')
+    const data = await request(command)
+    if (!isNavigationResult(data)) throw new Error('本机未确认导航设置，请刷新核对。')
+    return data
+  }
   return {
+    async navigationMeta() {
+      const data = await request({action: 'navigationMeta'})
+      if (!isNavigationMeta(data)) throw new Error('导航数据不完整，请确认本地服务版本。')
+      return data
+    },
+    async navigationImages(images) {
+      if (!isNavImageBatch(images)) throw new Error('每批可读取 1 到 8 张导航图片。')
+      const data = await request({action: 'navigationImages', images})
+      if (!isNavigationImages(images, data)) throw new Error('导航图片返回异常，请刷新核对。')
+      return data
+    },
+    navigationSave: writeNavigation,
+    navigationClearCache: writeNavigation,
     async state() {
       const data = await request()
       if (!isWebState(data)) throw new Error('书签库数据不完整，请确认本地服务版本。')
