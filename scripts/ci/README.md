@@ -1,18 +1,20 @@
 # Yopo 构建与验收
 
-工作流入口为仓库根目录的 `.github/workflows/build.yml`。只需要读取仓库的权限。它不会创建 GitHub Release、调用商店提审接口或使用签名凭据。
+工作流入口为仓库根目录的 `.github/workflows/build.yml`。构建和测试只读仓库。独立的 Release 作业负责上传公开附件。各商店更新作业重新下载正式 Release 的文件，校验通过后才申请提审。详见[标签、凭据和重试](../../docs/store-release.md#后续版本)。
 
 | 触发方式 | 可下载的 Actions 制品 |
 | --- | --- |
 | PR、分支推送、普通版本标签 | 构建报告和 `SHA256SUMS` |
-| 手动触发、受保护的版本标签 | 报告、四份扩展 ZIP、源码 ZIP、Windows 程序、便携包、内测安装器、英文商店素材 ZIP |
+| 手动构建、受保护的版本标签 | 报告、四份扩展 ZIP、源码、审核源码、Windows 程序、商店配套包、便携包、内测安装器、英文素材 |
 | 手动勾选 `experimental_cli`、受保护的版本标签 | 另有 Linux 与 macOS CLI 试验包和各自的校验值 |
 
-标签必须是与组件版本一致的 `vX.Y.Z`。受保护标签由仓库规则决定，需要维护者另行配置。构建产物保留 14 天。安装器和程序均未签名，扩展压缩包也没有通过商店审核。
+Actions 临时制品保留 14 天。受保护的新版本标签还会产生独立的 GitHub Release，公开附件不受 14 天期限约束。内测安装器和 Windows 程序均未签名。商店 ZIP 为提审输入，正式签名版由各商店分发。
+
+运行 `uv run --no-project python -m unittest discover -s scripts/ci -p "test_*.py"` 检查版本、附件、三家接口的模拟响应和重试保护。在 `main` 上手动运行工作流，填写 `rehearsal_tag` 可演练打包，不创建标签、Release 或商店提交。
 
 ## 扩展源码重建
 
-源码包来自构建提交的 Git 对象。解压到空目录，在包含 `pnpm-lock.yaml` 的目录运行以下命令。使用 Node.js 24、pnpm 10.11.1。
+源码包来自构建提交的 Git 对象。发版时，四个版本文件采用与构建完全相同的标签版本。解压完整 `-source.zip` 到空目录，在包含 `pnpm-lock.yaml` 的目录运行以下命令。使用 Node.js 24、pnpm 10.11.1。精简的 `-amo-source.zip` 仅用于重建 Firefox，按其根目录的 [README](amo-build.md) 操作。
 
 ```powershell
 pnpm install --frozen-lockfile

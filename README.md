@@ -5,6 +5,8 @@
 
 # Yopo
 
+[Windows 商店配套程序](https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip) · [安装说明](https://yopo.milly.me/#setup) · [历史版本和校验值](https://github.com/millylee/yopo/releases) · [维护者发布指南](docs/store-release.md)
+
 Yopo 是一个本地优先的多空间书签管理和网址导航工具。安装扩展后，用户可以让浏览器自带的书签栏随空间切换，在公司使用工作书签，回家切换到家庭书签。无需扩展也能通过本地 Web 服务浏览和管理收藏，配置 WebDAV 或 S3 兼容存储。
 
 首版采用[原生书签移动模式](docs/architecture.md#原生书签切换)。切换时将原空间条目收进浏览器的 Yopo 目录，再把目标空间条目移入书签栏。非激活空间的书签仍可在书签管理器中搜索到。
