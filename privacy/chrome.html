@@ -1,4 +1,5 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yopo for Google Chrome | Privacy</title>
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; base-uri 'self'; object-src 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yopo for Google Chrome | Privacy</title>
 <style>body{max-width:46rem;margin:3rem auto;padding:0 1.35rem;font:17px/1.72 system-ui,sans-serif;color:#2a2640}h1,h2{line-height:1.3}h1{font-size:2.25rem;letter-spacing:-.025em}h2{font-size:1.25rem;margin-top:1.9rem}a{color:#6338c9;margin-right:1.3rem}header{font-weight:700;color:#6343bd;letter-spacing:.04em}section{scroll-margin-top:16px;border-top:1px solid #e5e0f0;padding:1rem 0;margin:2rem 0}nav{margin-top:.9rem}p{margin:.55rem 0}section:lang(zh){line-height:1.95} @media print{section{break-before:page}}</style><body><header><a href="../" style="margin-right:0">Yopo</a> · Google Chrome · 0.9.0</header><nav><a href="#en" lang="en">English</a><a href="#zh-Hans" lang="zh-Hans">简体中文</a><a href="#zh-Hant" lang="zh-Hant">繁體中文</a> <a href="https://github.com/millylee/yopo/issues">Support ↗</a></nav><main>
 <section lang="en" id="en"><h1>Privacy policy</h1>
 <h2>What Yopo does</h2>
@@ -13,6 +14,10 @@
 <p>Your browser’s own account sync can independently copy bookmark changes to other devices. Opening a link contacts its website. If you select links in the local library and confirm a check, the app sends HEAD requests to eligible public sites. Sites can see the source IP address, paths and queries. HTTP links can expose these details in transit. Checks omit browser cookies, skip URLs containing user credentials and do not follow redirects.</p>
 <h2>Your choices and retention</h2>
 <p>Review and edit the library locally. Export a backup before changing your setup. You can pause the extension, disable remote sync or mark a space local-only. Disabling sync does not remove previously uploaded copies. The app keeps the latest 30 automatic library snapshots by default, with optional age-based cleanup. Manual snapshots, native backups, trash and exported copies can outlast the original bookmarks. Uninstalling the extension does not erase the desktop app’s files or cloud data. To remove those copies, first finish pending operations and disconnect sync on all devices. Manage local files and backups separately after stopping Yopo, and remove remote files and older versions with your provider.</p>
+<h2>What the store categories mean</h2>
+<p>Saved links and Quick save can include visited URLs, page titles and hyperlinks. Yopo does not use the browser history API or extract page bodies. A URL can itself contain credentials. Optional sync settings, including a provider username or access key and its secret, are handled by the desktop app. It uses them to authenticate with the service you select.</p>
+<h2>Visiting this website</h2>
+<p>GitHub Pages and the delivery network can process connection details such as your IP address and the requested path when serving this site. The site cannot read your local Yopo library.</p>
 <h2>Questions</h2>
 <p>Contact the publisher via <a href="https://github.com/millylee/yopo/issues" style="margin:0">Yopo Issues</a> on GitHub for Google Chrome. Issues are public. Please keep passwords, personal links, session files and backup files out of support requests.</p></section>
 <section lang="zh-Hans" id="zh-Hans"><h1>隐私政策</h1>
@@ -28,6 +33,10 @@
 <p>浏览器自身的账号同步可能独立地把变更复制到其他设备。打开链接会访问对应网站。在本机导航页选中链接并确认检查后，本机程序会向符合条件的公开网站发送 HEAD 请求。网站可见来源 IP、路径和查询参数。HTTP 链接在传输时可能暴露这些内容。检查不带浏览器 Cookie，跳过含用户凭据的网址，不跟随重定向。</p>
 <h2>控制与保留</h2>
 <p>你可以在本机查看和编辑书签、导出备份、暂停扩展、关闭同步或将空间设为仅本机。关闭同步不会移除已上传的副本。默认保留最近 30 份自动创建的书签库快照，可设置到期清理。手动快照、原生备份、回收站及导出文件可能在原书签移除后继续保留。卸载扩展不会清空本机程序目录中的数据或云端数据。如需移除这些副本，请先完成待处理操作，并在所有设备上断开同步。停止 Yopo 后单独管理本机数据和备份，并在存储服务中处理远端文件和历史版本。</p>
+<h2>商店中的数据类别</h2>
+<p>书签和快捷收藏可能涉及访问过的网址、网页标题和超链接。Yopo 不调用浏览器历史记录接口，也不提取网页正文。网址本身可能含有凭据。可选同步所需的服务账号、密码或访问密钥由本机程序管理，用于向你选择的存储服务验证身份。</p>
+<h2>访问本网站</h2>
+<p>提供网页时，GitHub Pages 和内容分发网络可能处理来源 IP、请求路径等连接信息。此网站无法读取你本机的 Yopo 书签库。</p>
 <h2>联系</h2>
 <p>请通过 Google Chrome 的 Yopo 商店页面或 <a href="https://github.com/millylee/yopo/issues" style="margin:0">GitHub Issues</a> 联系发布者。反馈内容公开可见，请勿附带密码、私人链接、会话文件或书签备份。</p></section>
 <section lang="zh-Hant" id="zh-Hant"><h1>隱私權政策</h1>
@@ -43,5 +52,9 @@
 <p>瀏覽器的帳號同步可能獨立將變更複製至其他裝置。開啟連結會連線至對應網站。在本機導覽頁選取連結並確認檢查後，電腦版會向符合條件的公開網站傳送 HEAD 請求。網站可見來源 IP、路徑和查詢參數。HTTP 連結可能在傳輸時暴露這些內容。檢查不附帶瀏覽器 Cookie，略過含使用者憑證的網址，也不跟隨重新導向。</p>
 <h2>控制與保留</h2>
 <p>你可以在本機檢視及編輯書籤、匯出備份、暫停擴充功能、關閉同步或將空間設為僅限本機。關閉同步不會移除已上傳的副本。預設保留最近 30 份自動建立的書籤庫快照，可設定到期清理。手動快照、原生備份、資源回收筒及匯出檔可能在原書籤移除後繼續保留。解除安裝擴充功能不會清空電腦版的資料或雲端資料。如需移除這些副本，請先完成待處理操作，並在所有裝置上中斷同步。停止 Yopo 後單獨管理本機資料和備份，並在儲存服務處理遠端檔案及歷史版本。</p>
+<h2>商店中的資料類別</h2>
+<p>書籤和快速收藏可能包含造訪過的網址、網頁標題和超連結。Yopo 不會呼叫瀏覽器的歷史紀錄介面，也不擷取網頁內文。網址本身可能含有憑證。選用同步服務時，電腦版會管理服務帳號、密碼或存取金鑰，用於向你選擇的儲存服務驗證身分。</p>
+<h2>造訪本網站</h2>
+<p>提供網頁時，GitHub Pages 和內容傳遞網路可能處理來源 IP、請求路徑等連線資訊。本網站無法讀取你的本機 Yopo 書籤庫。</p>
 <h2>聯絡</h2>
 <p>請透過 Google Chrome 的 Yopo 商店頁面或 <a href="https://github.com/millylee/yopo/issues" style="margin:0">GitHub Issues</a> 聯絡發行者。回報內容公開可見，請勿附帶密碼、私密連結、工作階段檔案或書籤備份。</p></section></main></body></html>
