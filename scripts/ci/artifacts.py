@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -148,9 +149,26 @@ def experimental(output, release, target_dir):
         archive.addfile(info, io.BytesIO(note))
 
 
+def english_media(output, release):
+    bundle = DIST / f"yopo-{release}-store-en.zip"
+    sizes = {name+".png": (1280, 800) for name in
+             ("00-switch", "01-library", "02-organize", "03-manage", "04-newtab")}
+    sizes.update({"promo-440x280.png": (440, 280), "marquee-1400x560.png": (1400, 560)})
+    with ZipFile(bundle) as archive:
+        check_archive(archive)
+        check(set(archive.namelist()) == set(sizes), "Expected the seven English marketing images")
+        for name, size in sizes.items():
+            png = archive.read(name)
+            check(png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == size,
+                  f"Wrong PNG format or dimensions: {name}")
+            check(png == (DIST / "store-media" / "en" / name).read_bytes(), f"Stale English image: {name}")
+    shutil.copyfile(bundle, output / bundle.name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experimental-cli", action="store_true")
+    parser.add_argument("--with-media", action="store_true", help="Include the reviewed English promo ZIP")
     parser.add_argument("--target-dir", type=Path, default=Path("target"),
                         help="Cargo build directory, relative to the repository root or absolute")
     args = parser.parse_args()
@@ -160,6 +178,8 @@ def main():
     # Never mix stale files, partial builds or locally signed releases in CI.
     output.mkdir(parents=True, exist_ok=False)
     (experimental if args.experimental_cli else windows)(output, release, (ROOT / args.target_dir).resolve())
+    if args.with_media:
+        english_media(output, release)
     inventory = {}
     for file in sorted(output.iterdir()):
         inventory[file.name] = {"bytes": file.stat().st_size, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}

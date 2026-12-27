@@ -5,7 +5,7 @@
 | 触发方式 | 可下载的 Actions 制品 |
 | --- | --- |
 | PR、分支推送、普通版本标签 | 构建报告和 `SHA256SUMS` |
-| 手动触发、受保护的版本标签 | 报告、四份扩展 ZIP、源码 ZIP、Windows 程序、便携包、内测安装器 |
+| 手动触发、受保护的版本标签 | 报告、四份扩展 ZIP、源码 ZIP、Windows 程序、便携包、内测安装器、英文商店素材 ZIP |
 | 手动勾选 `experimental_cli`、受保护的版本标签 | 另有 Linux 与 macOS CLI 试验包和各自的校验值 |
 
 标签必须是与组件版本一致的 `vX.Y.Z`。受保护标签由仓库规则决定，需要维护者另行配置。构建产物保留 14 天。安装器和程序均未签名，扩展压缩包也没有通过商店审核。
@@ -37,7 +37,9 @@ $env:YOPO_EXE = (Resolve-Path target/release/yopo.exe).Path
 pnpm test:daemon
 .\scripts\package.ps1 -SkipBuild
 .\scripts\package-preview.ps1 -TargetDir target -SkipBuild
-uv run --no-project python scripts/ci/artifacts.py
+uv run --no-project --with 'playwright==1.66.0' python -m playwright install chromium
+uv run --no-project --with 'playwright==1.66.0' python scripts/marketing/render.py --locale en
+uv run --no-project python scripts/ci/artifacts.py --with-media
 ```
 
 若开发机上的 `target/release/yopo.exe` 仍在运行，请用独立的干净检出，或统一指定新构建目录。例如 Cargo 和 `artifacts.py` 使用 `--target-dir target/v0.9.0`，两个打包脚本都传入 `-TargetDir target/v0.9.0`，测试路径同时指向该目录的 `release/yopo.exe`。打包脚本仅创建新的 `dist/ci`，发现旧目录时停止，避免把其他批次的文件混入本次报告。用于审查扩展的源码 ZIP 不含 Windows 内测公钥，构建 Windows 安装器需要完整仓库。
