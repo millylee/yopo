@@ -43,6 +43,10 @@ jobs:
           pnpm typecheck
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm test
+      - name: Verify per-browser store registrations on PowerShell 7 and 5.1
+        run: |
+          ./tests/register-host.test.ps1
+          powershell.exe -NoProfile -NonInteractive -File tests/register-host.test.ps1
       - name: Verify embedded web assets
         run: pnpm check:web
       - name: Build web and all four browser targets
