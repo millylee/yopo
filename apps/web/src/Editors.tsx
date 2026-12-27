@@ -7,6 +7,7 @@ import { StorageEditor } from './Storage'
 import { TransferEditor } from './Transfer'
 import { CleanupEditor, ConflictEditor, RemoteCopyEditor, RestoreEditor } from './Recovery'
 import { Appearance } from './Spaces'
+import { CardEditor } from './CardEditor'
 import { useWorkspace, type Editor } from './workspace'
 
 function SpaceEditor({ before }: { before?: Space }) {
@@ -60,7 +61,7 @@ function SpaceEditor({ before }: { before?: Space }) {
 }
 
 function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
-  const { index, visit } = useWorkspace()
+  const { index, visit, route } = useWorkspace()
   const { before, type } = editor
   const folder = type === 'folder'
   const entity = folder ? t("文件夹") : t("书签")
@@ -86,7 +87,7 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
     return {
       command: apply([{ before: before ?? null, after }]),
       success: entity + (before ? t("已更新") : t("已添加")),
-      after: () => { if (!before) visit('space', spaceId, parentId) },
+      after: () => { if (!before) visit(route.page === 'nav' ? 'nav' : 'space', spaceId, parentId) },
     }
   }
 
@@ -124,6 +125,7 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
 
 export function Editors({ editor }: { editor: Editor }) {
   switch (editor.kind) {
+    case 'card': return <CardEditor editor={editor} />
     case 'space': return <SpaceEditor before={editor.before} />
     case 'node': return <NodeEditor editor={editor} />
     case 'storage': return <StorageEditor space={editor.space} />

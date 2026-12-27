@@ -1,9 +1,10 @@
 import { t, setLocale, systemMessage } from './i18n.ts'
 import { createWebClient } from '@yopo/sdk'
-import type { WebCommand, WebState } from '@yopo/protocol'
+import type { NavigationSave, WebCommand, WebState } from '@yopo/protocol'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-const client = createWebClient()
+export const client = createWebClient()
+export type Mutation = WebCommand | NavigationSave
 const pollMs = 15_000
 
 export function messageOf(error: unknown) {
@@ -12,6 +13,7 @@ export function messageOf(error: unknown) {
 
 function unchanged(previous: WebState | null, incoming: WebState) {
   return previous?.revision === incoming.revision &&
+    previous.navigationVersion === incoming.navigationVersion && previous.navigationRevision === incoming.navigationRevision &&
     previous.publicConflict === incoming.publicConflict && previous.transferVersion === incoming.transferVersion &&
     previous.retention?.days === incoming.retention?.days &&
     previous.locale === incoming.locale && previous.syncPaused === incoming.syncPaused &&
@@ -76,14 +78,15 @@ export function useLibrary(paused: boolean) {
 
   // The HTTP response acknowledges the write. A failed follow-up read should
   // show a reconnect banner, never prompt the user to submit the same form again.
-  async function submit(command: WebCommand, success: string) {
+  async function submit(command: Mutation, success: string) {
     if (writing.current) throw new Error(t("正在处理上一项操作，请稍候。"))
     if (connectionError) throw new Error(t("请先重新连接本地服务。"))
     writing.current = true
     generation.current++
     setBusy(true)
     try {
-      await client.command(command)
+      if (command.action === 'navigationSave') await client.navigationSave(command)
+      else await client.command(command)
       const synced = await refresh(true)
       notify(success)
       if (command.action === 'prepareNutstore' || command.action === 'configureDefault' ||
@@ -99,7 +102,7 @@ export function useLibrary(paused: boolean) {
     }
   }
 
-  async function run(command: WebCommand, success: string) {
+  async function run(command: Mutation, success: string) {
     try {
       await submit(command, success)
     } catch (error) {

@@ -4,6 +4,8 @@ import {
   isNavigationMeta, isNavImageBatch, isNavigationImages, isNavigationWrite, isNavigationResult,
   type NavigationCommand, type NavigationMeta, type NavImageRequest, type NavigationImages,
   type NavigationSave, type NavigationClearCache, type NavigationResult,
+  isNavigationSite, isNavigationSiteResult, type NavigationSite, type NavigationSiteResult,
+  isNavigationTransfer, isNavigationTransferResult, type NavigationTransfer, type NavigationTransferResult,
 } from '@yopo/protocol'
 
 export interface WebClient {
@@ -12,6 +14,8 @@ export interface WebClient {
   navigationImages(images: NavImageRequest[]): Promise<NavigationImages>
   navigationSave(command: NavigationSave): Promise<NavigationResult>
   navigationClearCache(command: NavigationClearCache): Promise<NavigationResult>
+  navigationSite(command: NavigationSite): Promise<NavigationSiteResult>
+  navigationTransfer(command: NavigationTransfer): Promise<NavigationTransferResult>
   preview<C extends PreviewCommand>(cmd: C): Promise<PreviewResult<C>>
   checkLinks(cmd: LinkCheck): Promise<LinkReport>
   command(command: WebCommand): Promise<CommandResult>
@@ -69,6 +73,18 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
     },
     navigationSave: writeNavigation,
     navigationClearCache: writeNavigation,
+    async navigationTransfer(command) {
+      if (!isNavigationTransfer(command)) throw new Error('请核对空间、展示资料和预览凭证。')
+      const data = await request(command)
+      if (!isNavigationTransferResult(command, data)) throw new Error('展示资料操作未确认，请刷新核对。')
+      return data
+    },
+    async navigationSite(command) {
+      if (!isNavigationSite(command)) throw new Error('请先确认访问范围。')
+      const data = await request(command)
+      if (!isNavigationSiteResult(data)) throw new Error('站点资料返回异常，请刷新核对。')
+      return data
+    },
     async state() {
       const data = await request()
       if (!isWebState(data)) throw new Error('书签库数据不完整，请确认本地服务版本。')

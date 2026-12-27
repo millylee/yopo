@@ -1,6 +1,8 @@
 import {
   isObject, isRemoteState, requireCompatible, type ApplyRequest, type BackupRequest, type NativeRequest,
   type NodeRecord, type RemoteState,
+  isNavigationCapture, isNavigationOffline, isNavigationOfflineResult, isNavigationResult,
+  type NavigationCapture, type NavigationOffline, type NavigationOfflineResult, type NavigationResult,
 } from '@yopo/protocol'
 
 export class NativeRejection extends Error {}
@@ -13,7 +15,15 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
   function request(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
   function request(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
   function request(message: BackupRequest): Promise<{ ok: true }>
+  function request(message: NavigationCapture): Promise<NavigationResult>
+  function request(message: NavigationOffline): Promise<NavigationOfflineResult>
   async function request(message: NativeRequest): Promise<unknown> {
+    if (message.action === 'navigationOffline' && !isNavigationOffline(message))
+      throw new Error('离线导航请求无效。')
+    if (message.action === 'navigationCapture' && !isNavigationCapture(message))
+      throw new Error('封面或书签信息无效。')
+    if (incompatible && (message.action === 'navigationCapture' || message.action === 'navigationOffline'))
+      throw new Error('本机协议不兼容，请重新同步。')
     if (incompatible && (message.action === 'apply' || message.action === 'backup')) {
       // A pending outbox is normally sent before state is requested. Allow
       // recovery after a service upgrade, but verify compatibility first.
@@ -36,6 +46,10 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
     if (message.action === 'open' && typeof data.url !== 'string') throw new Error('未返回本机导航地址。')
     if (message.action === 'state' && !isRemoteState(data)) throw new Error('书签数据格式无效，已暂停。')
     if (message.action === 'state') incompatible = false
+    if (message.action === 'navigationOffline' && !isNavigationOfflineResult(message, data))
+      throw new Error('离线导航数据不完整。')
+    if (message.action === 'navigationCapture' && !isNavigationResult(data))
+      throw new Error('本机未确认封面，请刷新核对。')
     if (message.action === 'apply' && data.status !== 'queued' && data.status !== 'committed')
       throw new Error('服务未确认操作。')
     return data

@@ -163,6 +163,8 @@ export function TransferEditor({ ids }: { ids: string[] }) {
           {target.id === index.publicSpace?.id
             ? t("移入公共空间后，所有空间都会显示这些收藏。")
             : sources.has(index.publicSpace?.id) ? t("移出公共空间后，其他空间将不再显示这些收藏。") : ''}
+          {data.navigationVersion === 1 && target.id === index.publicSpace?.id &&
+            t("转移后，原有的卡片描述和图片将隐藏。")}
           {store.kind === 'local' ? t("目标空间当前仅保存在本机。") :
             t("目标空间将通过 ") + (store.kind === 'webdav' ? 'WebDAV' : 'S3') + t(" 同步。")}
           {result.command.changes.some(({ after }) => hasBookmarkUserInfo(after.url)) &&

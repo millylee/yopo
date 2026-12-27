@@ -31,6 +31,7 @@ export interface SnapshotInfo {
 
 export interface WebState {
   navigationVersion?: number
+  navigationTransferVersion?: number
   navigationRevision?: number
   spacePrefsVersion?: number
   checkLinksVersion?: number

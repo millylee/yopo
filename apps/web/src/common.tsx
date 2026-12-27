@@ -1,8 +1,7 @@
 import { t } from './i18n.ts'
 import { Button, Icon, type IconName } from '@yopo/ui'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react'
-import type { WebCommand } from '@yopo/protocol'
-import { messageOf } from './useLibrary'
+import { messageOf, type Mutation } from './useLibrary'
 import { useWorkspace } from './workspace'
 
 interface ToolProps {
@@ -55,7 +54,7 @@ export function field(data: FormData, key: string) {
   return String(data.get(key) ?? '').trim()
 }
 
-type Submission = { command: WebCommand; success: string; after?: () => void }
+type Submission = { command: Mutation; success: string; after?: () => void }
 interface DialogProps {
   title: string
   save: string

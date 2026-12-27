@@ -1,4 +1,5 @@
 import type { BoundSpace, Space, NodeRecord, Change } from './library.ts'
+import type { NavigationOffline, NavigationCapture, NavigationOfflineResult, NavigationResult } from './navigation.ts'
 
 // The browser adapter translates browser-specific flags and root names only.
 // Missing Chromium metadata must never imply that a folder is local.
@@ -62,6 +63,8 @@ export interface BackupRequest {
 }
 
 export type NativeRequest =
+  | NavigationOffline
+  | NavigationCapture
   | { action: 'hostInfo' }
   | { action: 'open' }
   | { action: 'state'; offset: number; wake: boolean }
@@ -70,6 +73,8 @@ export type NativeRequest =
   | ApplyRequest
 
 export interface RemoteState {
+  navigationVersion?: number
+  navigationRevision?: number
   protocolVersion?: number
   daemonVersion?: string
   transferVersion?: number
@@ -82,6 +87,8 @@ export interface RemoteState {
 }
 
 export type NativeResponse =
+  | NavigationOfflineResult
+  | NavigationResult
   | { ok: false; error: string }
   | { ok: true; hostVersion: string; protocolVersion?: number }
   | { ok: true; url: string }

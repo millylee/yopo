@@ -63,10 +63,75 @@ export interface NavigationClearCache extends NavigationWrite {
 }
 
 export type NavigationCommand =
+  | NavigationTransfer
+  | NavigationSite
   | { action: 'navigationMeta' }
   | { action: 'navigationImages'; images: NavImageRequest[] }
   | NavigationSave
   | NavigationClearCache
+
+export interface NavigationTransfer extends NavigationWrite {
+  action: 'navigationTransfer'
+  mode: 'export' | 'import' | 'upload' | 'download'
+  spaceId: string
+  screenshots: boolean
+  archive?: Record<string, unknown>
+  confirmed?: true
+  token?: string
+}
+
+export interface NavigationTransferResult extends NavigationResult {
+  cards: number
+  pins: number
+  images: number
+  skipped: number
+  conflicts: number
+  removed: number
+  token?: string
+  archive?: Record<string, unknown>
+}
+
+export interface NavigationSite {
+  action: 'navigationSite'
+  revision: number
+  id: string
+  kind: 'icon' | 'page'
+  confirmed: true
+}
+
+export interface NavigationSiteResult extends NavigationResult {
+  status: 'ok' | 'skipped' | 'failed'
+  description?: string
+  cover?: string
+}
+
+export interface NavigationOffline {
+  action: 'navigationOffline'
+  revision: number
+  ids: string[]
+  wake: false
+}
+
+export interface OfflineItem {
+  id: string
+  url: string
+  spaceId: string
+  description?: string
+  icon?: string
+}
+
+export interface NavigationOfflineResult extends NavigationResult {
+  items: OfflineItem[]
+}
+
+export interface NavigationCapture extends NavigationWrite {
+  action: 'navigationCapture'
+  id: string
+  spaceId: string
+  url: string
+  cover: string
+  wake: false
+}
 
 function revision(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
@@ -145,4 +210,54 @@ export function isNavigationWrite(value: unknown): value is NavigationSave | Nav
     (value.icon == null || imageData(value.icon, true)) && (value.cover == null || imageData(value.cover, true)) &&
     (value.pin === undefined || (isObject(value.pin) && id(value.pin.spaceId) &&
       (value.pin.rank === null || Number.isFinite(value.pin.rank))))
+}
+
+export function isNavigationSite(value: unknown): value is NavigationSite {
+  return isObject(value) && value.action === 'navigationSite' && value.confirmed === true &&
+    revision(value.revision) && id(value.id) && (value.kind === 'icon' || value.kind === 'page')
+}
+
+export function isNavigationSiteResult(value: unknown): value is NavigationSiteResult {
+  return isObject(value) && value.ok === true && revision(value.navigationRevision) &&
+    (value.status === 'ok' || value.status === 'skipped' || value.status === 'failed') &&
+    description(value.description) && (value.cover === undefined || imageData(value.cover, false))
+}
+
+export function isNavigationOffline(value: unknown): value is NavigationOffline {
+  return isObject(value) && value.action === 'navigationOffline' && value.wake === false &&
+    revision(value.revision) && Array.isArray(value.ids) && value.ids.length > 0 &&
+    value.ids.length <= 8 && value.ids.every(id) && new Set(value.ids).size === value.ids.length
+}
+
+export function isOfflineItem(value: unknown): value is OfflineItem {
+  return isObject(value) && id(value.id) && id(value.spaceId) && typeof value.url === 'string' &&
+    description(value.description) && (value.icon === undefined || imageData(value.icon, false))
+}
+
+export function isNavigationOfflineResult(cmd: NavigationOffline, value: unknown): value is NavigationOfflineResult {
+  const expected = new Set(cmd.ids)
+  return isObject(value) && isNavigationResult(value) && Array.isArray(value.items) &&
+    value.items.every(row => isOfflineItem(row) && expected.delete(row.id))
+}
+
+export function isNavigationCapture(value: unknown): value is NavigationCapture {
+  return isObject(value) && value.action === 'navigationCapture' && value.wake === false &&
+    revision(value.revision) && revision(value.navigationRevision) && id(value.id) && id(value.spaceId) &&
+    typeof value.url === 'string' && /^https?:\/\/[^\s/@?#\\]+(?:[/?#]|$)/i.test(value.url) && imageData(value.cover, true)
+}
+
+export function isNavigationTransfer(value: unknown): value is NavigationTransfer {
+  if (!isObject(value) || value.action !== 'navigationTransfer' || !id(value.spaceId) ||
+      !revision(value.revision) || !revision(value.navigationRevision) || typeof value.screenshots !== 'boolean' ||
+      !['export','import','upload','download'].some(mode => mode === value.mode)) return false
+  if (value.mode === 'import' ? !isObject(value.archive) : value.archive !== undefined) return false
+  if (value.confirmed === undefined) return value.token === undefined
+  return value.mode !== 'export' && value.confirmed === true && imageKey(value.token)
+}
+
+export function isNavigationTransferResult(cmd: NavigationTransfer, value: unknown): value is NavigationTransferResult {
+  if (!isObject(value) || !isNavigationResult(value) ||
+      ![value.cards,value.pins,value.images,value.skipped,value.conflicts,value.removed].every(revision)) return false
+  if (cmd.mode === 'export') return isObject(value.archive) && value.token === undefined
+  return value.archive === undefined && (cmd.confirmed ? value.token === undefined : imageKey(value.token))
 }

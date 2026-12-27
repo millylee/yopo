@@ -47,6 +47,7 @@ export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
           <Tool className="mobile" action="close-nav" label={t("收起侧栏")} icon="close" onClick={close} />
         </div>
         <nav id="spaces" aria-label={t("书签空间")}>
+          <NavItem page="nav" label={t("书签导航")} glyph="compass" />
           <NavItem page="all" label={t("全部收藏")} glyph="all" count={index.count} />
           {index.publicSpace && <NavItem page="space" id={index.publicSpace.id}
             label={spaceLabel(index.publicSpace)} glyph="bookmark" count={index.counts.get(index.publicSpace.id) ?? 0} />}
@@ -84,10 +85,8 @@ export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
 
 type HeaderProps = { dark: boolean; toggleTheme(): void; open(): void }
 
-export function Header({ dark, toggleTheme, open }: HeaderProps) {
-  const { connectionError, route, query, setQuery, add } = useWorkspace()
+export function useSearchShortcut() {
   const search = useRef<HTMLInputElement>(null)
-  const label = dark ? t("切换为浅色") : t("切换为深色")
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
       const shortcut = (e.key==='/' && !e.ctrlKey && !e.metaKey) ||
@@ -102,6 +101,13 @@ export function Header({ dark, toggleTheme, open }: HeaderProps) {
     document.addEventListener('keydown', keydown)
     return () => document.removeEventListener('keydown', keydown)
   }, [])
+  return search
+}
+
+export function Header({ dark, toggleTheme, open }: HeaderProps) {
+  const { connectionError, route, query, setQuery, add } = useWorkspace()
+  const search = useSearchShortcut()
+  const label = dark ? t("切换为浅色") : t("切换为深色")
   return (
     <header>
       <Tool action="nav" label={t("打开侧栏")} icon="menu" className="mobile" onClick={open} />

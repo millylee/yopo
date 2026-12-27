@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
-import type { NodeRecord, SnapshotInfo, Space, WebCommand, WebState } from '@yopo/protocol'
+import type { NavPin, NodeRecord, SnapshotInfo, Space, WebCommand, WebState } from '@yopo/protocol'
+import type { NavRow } from './navigationPlan'
 import type { Index, Layout, Page, Route } from './library'
 import type { useLibrary } from './useLibrary'
 
 export type Editor =
+  | { kind: 'card'; row: NavRow; pins: NavPin[]; spaceId: string; revision: number; navigationRevision: number }
   | { kind: 'space'; before?: Space }
   | { kind: 'node'; type: NodeRecord['type']; before?: NodeRecord; spaceId: string; parentId: string | null }
   | { kind: 'storage'; space?: Space }

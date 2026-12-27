@@ -1,7 +1,7 @@
 import { t, locale } from './i18n.ts'
 import type { Change, NodeRecord, Space, SpaceSync, WebCommand, WebState } from '@yopo/protocol'
 
-export type Page = 'all' | 'space' | 'sync' | 'history' | 'trash' | 'workspaces' | 'organize'
+export type Page = 'nav' | 'all' | 'space' | 'sync' | 'history' | 'trash' | 'workspaces' | 'organize'
 export type Route = { page: Page; space?: Space; folder?: NodeRecord }
 export type Layout = 'grid' | 'list'
 
@@ -168,16 +168,17 @@ export function visibleGroups(index: Index, route: Route, search: string): Group
   return groups
 }
 
+// Never index URL userinfo, including URLs used as titles.
+export function redacted(text: string) {
+  if (!text.includes('@')) return text
+  const url = bookmarkLink(text)
+  if (!url?.username && !url?.password) return text
+  url.username = ''
+  url.password = ''
+  return url.href
+}
+
 export function matchesSearch(node: NodeRecord, search: string) {
-  // Do not make URL userinfo discoverable by entering parts of a password.
-  const redacted = (text: string) => {
-    if (!text.includes('@')) return text
-    const url = bookmarkLink(text)
-    if (!url?.username && !url?.password) return text
-    url.username = ''
-    url.password = ''
-    return url.href
-  }
   const text = (redacted(node.title) + ' ' + redacted(node.url)).normalize('NFKC').toLowerCase()
   return search.normalize('NFKC').toLowerCase().trim().split(/\s+/).every(term => text.includes(term))
 }
@@ -186,11 +187,11 @@ export function parseRoute(hash: string, index: Index): Route {
   const [page, sid, fid] = hash.slice(1).split('/')
   const space = index.bySpace.get(sid)
   const folder = index.byId.get(fid)
-  if (page === 'space' && space && !space.archived) {
+  if ((page === 'space' || page === 'nav') && space && !space.archived) {
     const inSpace = folder?.spaceId === sid && folder.type === 'folder' && folder.deletedAt == null
     return { page, space, folder: inSpace ? folder : undefined }
   }
-  if (page === 'sync' || page === 'history' || page === 'trash' || page === 'workspaces' || page === 'organize') return { page }
+  if (page === 'nav' || page === 'sync' || page === 'history' || page === 'trash' || page === 'workspaces' || page === 'organize') return { page }
   return { page: 'all' }
 }
 

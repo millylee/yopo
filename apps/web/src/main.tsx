@@ -8,6 +8,7 @@ import { History } from './History'
 import { Storage } from './Storage'
 import { Spaces } from './Spaces'
 import { Organize } from './Organize'
+import { Navigator } from './Navigator'
 import { Banner, Header, Logo, Sidebar } from './Shell'
 import { buildIndex, parseRoute } from './library'
 import { useLibrary } from './useLibrary'
@@ -28,7 +29,8 @@ function App() {
     setMenu(null)
   }, [])
   const nav = useNavigation(dismiss)
-  const route = useMemo(() => index && parseRoute(nav.hash, index), [nav.hash, index])
+  const hash = nav.hash || (data?.navigationVersion === 1 ? '#nav' : '#all')
+  const route = useMemo(() => index && parseRoute(hash, index), [hash, index])
 
   useEffect(() => {
     document.body.classList.toggle('drawer', drawer)
@@ -77,6 +79,7 @@ function App() {
     <WorkspaceContext.Provider value={{
       ...library, ...nav, data, index, route, add, edit, setMenu, closeEditor: () => setEditor(null),
     }}>
+      {route.page === 'nav' ? <Navigator dark={dark} toggleTheme={toggleTheme} /> : <>
       <Sidebar dark={dark} close={dismiss} />
       <main>
         <Header dark={dark} toggleTheme={toggleTheme} open={() => setDrawer(true)} />
@@ -89,6 +92,7 @@ function App() {
           </div>
         </div>
       </main>
+      </>}
       {menu && <BookmarkMenu menu={menu} />}
       {editor && <Editors editor={editor} />}
       <div id="toast" role="status" hidden={!toast}>{toast}</div>
