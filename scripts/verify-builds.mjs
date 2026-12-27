@@ -44,6 +44,9 @@ export async function verifyBuild(target) {
   const pages = ['popup.html','manage.html','restore.html','options.html','dashboard.html']
   for (const page of pages) {
     const html = await readFile(join(path,page),'utf8')
+    // WXT publishes icons from the brand directory. Never hash a stale copy
+    // from a previous in-place installation into a store build.
+    if (page !== 'popup.html') assert(html.includes('href="/icons/32.png"'), page+' must use the packaged favicon')
     const links = [...html.matchAll(/(?:src|href)="\/((?:chunks|assets)\/[\w.-]+)"/g)].map(m=>m[1])
     assert(links.some(n=>n.endsWith('.js')) && links.some(n=>n.endsWith('.css')),page)
     for (const asset of links) assets.add(asset)
