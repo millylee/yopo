@@ -1,4 +1,4 @@
-//! Independent, local-only presentation records. Never write the tree,
+//! Independent presentation records, local unless explicitly transferred. Never write the tree,
 //! operations log, cloud checkpoints or library snapshots from this module.
 use crate::{App, model::PUBLIC, store};
 use anyhow::{Context, Result, bail, ensure};
@@ -10,6 +10,7 @@ use std::collections::HashSet;
 pub mod extension;
 mod media;
 pub mod site;
+pub mod transfer;
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(bytes))
@@ -229,6 +230,7 @@ fn save(db: &Connection, req: &Value, images: Uploads) -> Result<()> {
         "UPDATE navigation_cards SET description=coalesce(?1,description),
         preview=CASE WHEN ?2 THEN ?3 ELSE preview END,
         icon=CASE WHEN ?4 THEN ?5 ELSE icon END,
+        auto_icon=CASE WHEN ?4 AND ?5 IS NULL THEN NULL ELSE auto_icon END,
         cover=CASE WHEN ?6 THEN ?7 ELSE cover END,
         screenshot=CASE WHEN ?6 THEN 0 ELSE screenshot END
         WHERE node_id=?8 AND space_id=?9 AND url_hash=?10",

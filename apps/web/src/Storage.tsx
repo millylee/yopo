@@ -5,6 +5,7 @@ import type { Credentials, Space, SpaceSync, StorageKind, SyncConfig, WebCommand
 import { Dialog, field, Heading, Tool } from './common'
 import { formatTime, storageURL, spaceIcon } from './library'
 import { useWorkspace } from './workspace'
+import { NavTransfer } from './NavTransfer'
 
 const providers: Record<StorageKind, string> = { webdav: 'WebDAV', s3: 'S3', local: "仅本地" }
 const modeLabels = { local: "仅本地", inherit: "跟随默认设置", custom: "独立配置" }
@@ -156,6 +157,7 @@ export function Storage() {
       </div>
       {data.syncPaused && <p className="public-note" role="status">{t("远端同步已暂停。你仍可在本机整理书签，恢复后将继续同步。")}</p>}
       <SharedStorage />
+      {data.navigationTransferVersion === 1 && <NavTransfer/>}
       <div className="space-storage-heading">
         <h2>{t("空间设置")}</h2>
         <p className="hint">{t("可将私人空间设为仅本地，或给某个空间单独指定存储。更改设置不会删除旧位置的远端数据。")}</p>

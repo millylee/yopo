@@ -9,11 +9,13 @@ import { useWorkspace } from './workspace'
 
 type Status = { ok: number; skipped: number; failed: number }
 const empty: Status = { ok: 0, skipped: 0, failed: 0 }
+const pageSize = 100
 
 export function IconTools({ meta }: { meta: NavigationMeta }) {
-  const { index, route, closeEditor, refresh, notify } = useWorkspace()
+  const { data, index, route, closeEditor, refresh, notify } = useWorkspace()
   const [spaceId, setSpace] = useState(route.space?.id ?? index.personal[0]?.id ?? index.publicSpace?.id)
   const [folderId, setFolder] = useState(route.folder?.id ?? '')
+  const [offset, setOffset] = useState(0)
   const [consent, setConsent] = useState(false)
   const [running, setRunning] = useState(false)
   const [counts, setCounts] = useState(empty)
@@ -97,20 +99,26 @@ export function IconTools({ meta }: { meta: NavigationMeta }) {
     </> : <>
       <label>{t("空间")}
         <select name="siteSpace" value={spaceId} disabled={started}
-          onChange={e => { setSpace(e.target.value); setFolder(''); setConsent(false); setError('') }}>
+          onChange={e => { setSpace(e.target.value); setFolder(''); setOffset(0); setConsent(false); setError('') }}>
           {index.visible.map(space => <option key={space.id} value={space.id}>{spaceLabel(space)}</option>)}
         </select>
       </label>
       <label>{t("文件夹")}
         <select name="siteFolder" value={folderId} disabled={started}
-          onChange={e => { setFolder(e.target.value); setConsent(false); setError('') }}>
+          onChange={e => { setFolder(e.target.value); setOffset(0); setConsent(false); setError('') }}>
           <option value="">{t("整个空间")}</option>
           {folders.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
         </select>
       </label>
       <div className="move-summary">
         <strong>{t("访问站点")} · {total}　{t("涉及书签")} · {plan.eligible}</strong>
-        {!!total && <ul>{plan.targets.map(site => <li key={site.host}>{site.host} · {site.count}</li>)}</ul>}
+        {!!total && <ul key={offset}>{plan.targets.slice(offset, offset + pageSize).map(site =>
+          <li key={site.host}>{site.host} · {site.count}</li>)}</ul>}
+        {total > pageSize && <div className="row">
+          <Button disabled={!offset} onClick={() => setOffset(offset - pageSize)}>{t("上一页")}</Button>
+          <small aria-live="polite">{offset + 1}–{Math.min(offset + pageSize, total)} / {total}</small>
+          <Button disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)}>{t("下一页")}</Button>
+        </div>}
         {!!plan.skipped.size && <small>{t("已跳过")} · {[...plan.skipped].map(([reason,n]) => reason + ' × ' + n).join(' · ')}</small>}
       </div>
       <small>{t("仅请求各站的 /favicon.ico，不发送书签路径和参数。网站可看到你的网络地址。相同站点的其他书签也能使用缓存的图标。")}</small>
@@ -120,10 +128,12 @@ export function IconTools({ meta }: { meta: NavigationMeta }) {
       </div>}
       {!started && !!total && <label className="private-option">
         <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>
-        {t("我同意访问列出的站点获取图标")}
+        {t("我同意访问列出的站点获取图标")} ({total})
       </label>}
       <div className="row">
         {!started && <Button className="link" onClick={() => { setClearing(true); setError('') }}>{t("清除图标缓存")}</Button>}
+        {!started && data.navigationTransferVersion === 1 &&
+          <a href="#sync/navigation" className="link" onClick={close}>{t("导航资料")}</a>}
         {started && !running && <Button onClick={close}>{t("关闭")}</Button>}
         {running ? <Button className="primary" onClick={() => { stop.current = true }}>{t("当前请求后暂停")}</Button> :
           total > done && <Button className="primary" disabled={!consent} onClick={start}>{done ? t("继续") : t("开始获取")}</Button>}

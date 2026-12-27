@@ -97,6 +97,49 @@ pub(super) fn get(db: &Connection, key: &str) -> Result<Option<String>> {
         .and_then(|bytes| data_url(&bytes)))
 }
 
+// Archives may contain only our own static thumbnails, never original uploads.
+// Compare a freshly encoded PNG exactly. A second JPEG encoding is lossy, so
+// require the exact generated JFIF header/tables through the single SOS,
+// byte stuffing in the entropy stream and no trailing data after EOI.
+pub(super) fn validate_archive(bytes: &[u8], icon: bool) -> Result<()> {
+    ensure!((1..=MAX_OUTPUT).contains(&bytes.len()), "缩略图体积无效");
+    let format = image::guess_format(bytes)?;
+    ensure!(
+        matches!(format, ImageFormat::Png | ImageFormat::Jpeg),
+        "仅支持 PNG 或 JPEG 缩略图"
+    );
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(4 * 1024 * 1024);
+    limits.max_image_width = Some(if icon { 96 } else { 480 });
+    limits.max_image_height = Some(if icon { 96 } else { 300 });
+    reader.limits(limits);
+    let frame = reader.decode()?;
+    let mut out = Cursor::new(Vec::new());
+    frame.write_to(&mut out, format)?;
+    let reference = out.into_inner();
+    if format == ImageFormat::Png {
+        ensure!(bytes == reference, "PNG 缩略图不是标准静态编码");
+    } else {
+        let end = reference
+            .windows(4)
+            .position(|w| w == [0xff, 0xda, 0, 12])
+            .context("JPEG 扫描头无效")?
+            + 14;
+        let scan = bytes
+            .strip_prefix(reference.get(..end).context("JPEG 头无效")?)
+            .and_then(|s| s.strip_suffix(&[0xff, 0xd9]))
+            .context("JPEG 缩略图格式无效")?;
+        ensure!(
+            !scan.is_empty()
+                && scan.last() != Some(&0xff)
+                && scan.windows(2).all(|w| w[0] != 0xff || w[1] == 0),
+            "JPEG 含多余数据"
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn collect_unused(db: &Connection) -> Result<()> {
     db.execute(
         "DELETE FROM navigation_assets WHERE key NOT IN (
@@ -107,4 +150,30 @@ pub(super) fn collect_unused(db: &Connection) -> Result<()> {
         [],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_thumbnails_are_static_bounded_and_stable() -> Result<()> {
+        let mut jpeg = Cursor::new(Vec::new());
+        let rgb = image::RgbImage::from_fn(340, 180, |x, y| {
+            image::Rgb([x as u8, y as u8, (x * y) as u8])
+        });
+        DynamicImage::ImageRgb8(rgb).write_to(&mut jpeg, ImageFormat::Jpeg)?;
+        let mut bytes = thumbnail(jpeg.get_ref(), ImageFormat::Jpeg, false)?;
+        validate_archive(&bytes, false)?;
+        assert!(validate_archive(&bytes, true).is_err());
+        bytes.push(0);
+        assert!(validate_archive(&bytes, false).is_err());
+        let mut png = Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(80, 80).write_to(&mut png, ImageFormat::Png)?;
+        let mut bytes = thumbnail(png.get_ref(), ImageFormat::Png, true)?;
+        validate_archive(&bytes, true)?;
+        bytes.extend_from_slice(b"<svg/>");
+        assert!(validate_archive(&bytes, false).is_err());
+        Ok(())
+    }
 }

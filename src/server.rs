@@ -135,6 +135,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
         "navigationSite" if !ipc => crate::navigation::site::handle(&app, &msg).await?,
+        "navigationTransfer" if !ipc => crate::navigation::transfer::handle(&app, &msg).await?,
         "navigationOffline" if ipc => crate::navigation::extension::offline(&*app.db()?, &msg)?,
         "navigationCapture" if ipc => crate::navigation::extension::capture(&app, &msg).await?,
         "navigationMeta" | "navigationImages" | "navigationSave" | "navigationClearCache"
@@ -181,6 +182,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         v["locale"] = json!(locale.id());
         v["syncPaused"] = json!(paused);
         v["checkLinksVersion"] = json!(1);
+        v["navigationTransferVersion"] = json!(1);
     }
     if ipc {
         v["url"] = json!(app.session.url())

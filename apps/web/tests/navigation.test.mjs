@@ -1,7 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildIndex, parseRoute } from '../src/library.ts'
-import { catalog, directories, rankAt, sections, showPreview } from '../src/navigationPlan.ts'
+import { catalog, directories, navigationObject, rankAt, sections, showPreview } from '../src/navigationPlan.ts'
+
+test('transfer preview names the distinct navigation object and never exposes credentials', () => {
+  const webdav = { kind: 'webdav', endpoint: 'https://files.example.org/dav/Yopo/' }
+  const s3 = { kind: 's3', endpoint: 'https://storage.example.org/', bucket: 'backups' }
+  assert.equal(navigationObject(webdav, 'work'), 'https://files.example.org/dav/Yopo/yopo-nav-v1-work.json')
+  assert.equal(navigationObject(s3, 'work'), 'https://storage.example.org/backups/yopo/v1/yopo.nav.v1.work.json')
+  for (const endpoint of ['https://user:pass@host/', 'https://host/?token=1', 'not a URL']) {
+    assert.equal(navigationObject({ ...webdav, endpoint }, 'home'), '')
+  }
+})
 
 const spaces = ['work', 'home', 'public', 'old'].map(id => ({ id, name: id, archived: id === 'old' }))
 const bookmark = (id, spaceId = 'work', parentId = null) => ({

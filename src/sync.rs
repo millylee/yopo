@@ -53,6 +53,7 @@ fn protect(_bytes: &[u8], _encrypt: bool) -> Result<Vec<u8>> {
 
 mod review;
 mod settings;
+pub(crate) use settings::load as load_config;
 mod transfers;
 
 /// Inspect the configured collection and Yopo file without listing user files.

@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -194,4 +195,152 @@ test('confirmed sites skip private targets, Native thumbnails are scoped and do 
   await a.stop()
   assert.equal(a.native(offline).ok,false)
   assert.equal(a.native(capture).ok,false)
+})
+
+const node = {id:'one',type:'bookmark',title:'Fixture',url:'https://demo.invalid/secret',spaceId:'work',parentId:null,sort:0,deletedAt:null}
+const transfer = (state,mode,fields={}) => ({
+  action:'navigationTransfer', mode, spaceId:'work', screenshots:false, ...versions(state), ...fields
+})
+const confirm = (cmd,preview) => ({...cmd,confirmed:true,token:preview.token})
+
+test('archive previews bind the exact options and scope and retain unchecked screenshots',async t=>{
+  const a=profile(t)
+  await a.start()
+  await a.send(apply(create(node),create({...node,id:'public-item',spaceId:'public'}),create({...node,id:'home-item',spaceId:'home'})))
+  const initial=await a.send()
+  assert.equal(initial.navigationTransferVersion,1)
+  const empty=(await a.send(transfer(initial,'export'))).archive
+  await a.save({id:'one',description:'restore me',icon:png,pin:{spaceId:'work',rank:1.123456789}})
+  await a.save({id:'public-item',description:'public only',pin:{spaceId:'work',rank:2}})
+  await a.save({id:'home-item',description:'home only'})
+  assert.equal(a.native({action:'navigationCapture',...versions(await a.send()),id:'one',spaceId:'work',url:node.url,cover:png,wake:false}).ok,true)
+  const before=await a.send()
+  const exported=await a.send(transfer(before,'export'))
+  assert.equal(exported.cards,1)
+  assert.equal(exported.pins,2)
+  assert.equal(exported.images,1)
+  assert(!JSON.stringify(exported).includes('demo.invalid'))
+  assert(!JSON.stringify(exported).includes('public only'))
+  assert(!JSON.stringify(exported).includes('home only'))
+  assert.equal(exported.archive.manifest.rows.one.card.cover,null)
+  const withCapture=await a.send(transfer(before,'export',{screenshots:true}))
+  assert.equal(withCapture.archive.manifest.rows.one.card.screenshot,true)
+  assert.equal(withCapture.images,1,'identical bytes are stored once')
+  assert.equal((await a.request(transfer(before,'import',{spaceId:'home',archive:exported.archive}))).ok,false)
+  const bad=structuredClone(exported.archive)
+  bad.manifest.rows.one.card.description='tampered'
+  assert.equal((await a.request(transfer(before,'import',{archive:bad}))).ok,false)
+  const cmd=transfer(before,'import',{archive:empty})
+  const plan=await a.send(cmd)
+  assert.equal(plan.removed,2)
+  assert.equal(plan.conflicts,1,'the retained screenshot makes the description/icon removal a partial replacement')
+  const complete=await a.send({...cmd,screenshots:true})
+  assert.equal(complete.removed,3,'a blank manifest removes the card and both pins only after confirmation')
+  assert.deepEqual(await a.send(),before)
+  assert.equal((await a.request(confirm({...cmd,screenshots:true},plan))).ok,false)
+  assert.equal((await a.request(confirm({...cmd,archive:exported.archive},plan))).ok,false)
+  await a.send(confirm(cmd,plan))
+  const after=await a.meta()
+  assert.equal(after.pins.length,0)
+  assert(after.items.find(x=>x.id==='one').cover)
+  assert.equal(after.items.find(x=>x.id==='one').description,undefined)
+  assert.equal((await a.request(confirm(cmd,plan))).ok,false)
+  const restore=transfer(after,'import',{archive:exported.archive})
+  await a.send(confirm(restore,await a.send(restore)))
+  assert.equal((await a.meta()).items.find(x=>x.id==='one').description,'restore me')
+  assert.equal((await a.meta()).pins[0].rank,1.123456789)
+  assert.equal((await a.send()).revision,before.revision)
+  await a.send(apply({before:node,after:{...node,url:'https://demo.invalid/new'}}))
+  const stale=transfer(await a.send(),'import',{archive:exported.archive})
+  const skipped=await a.send(stale)
+  assert.equal(skipped.skipped,1)
+  await a.send(confirm(stale,skipped))
+  assert(!(await a.meta()).items.some(x=>x.id==='one'))
+})
+
+for (const kind of ['webdav','s3']) test(kind+' explicit navigation backup uses a separate conditional object', {skip:process.platform!=='win32'},async t=>{
+  const files=new Map()
+  let version=0, reject=false
+  const srv=createServer(async(req,res)=>{
+    const key=req.url, old=files.get(key)
+    const finish=(status,body='')=>{res.writeHead(status);res.end(body)}
+    let data=''
+    for await(const part of req) data+=part
+    if(req.method==='GET') {
+      if(!old)return finish(404)
+      res.setHeader('ETag',old.etag)
+      return finish(200,old.data)
+    }
+    if(reject || (old ? req.headers['if-match']!==old.etag : req.headers['if-none-match']!=='*'))return finish(412)
+    if(req.method==='DELETE') {files.delete(key); return finish(204)}
+    files.set(key,{etag:'"'+(++version)+'"',data})
+    finish(201)
+  })
+  srv.listen(0,'127.0.0.1')
+  await once(srv,'listening')
+  t.after(()=>{srv.closeAllConnections();srv.close()})
+  const a=profile(t)
+  await a.start()
+  await a.send(apply(create(node)))
+  await a.save({id:'one',description:'local-only',icon:png})
+  assert.equal((await a.request(transfer(await a.send(),'upload'))).ok,false)
+  const endpoint='http://127.0.0.1:'+srv.address().port
+  await a.send({action:'configureDefault',kind,endpoint,username:'fixture',password:'fixture-password',bucket:'bookmarks',region:'us-east-1'})
+  await a.send({action:'syncDefault'})
+  const path=kind==='webdav'?'/yopo-nav-v1-work.json':'/bookmarks/yopo/v1/yopo.nav.v1.work.json'
+  assert.equal(files.size,1)
+  assert(![...files.values()][0].data.includes('local-only'))
+  const cmd=transfer(await a.send(),'upload')
+  const plan=await a.send(cmd)
+  assert(!files.has(path))
+  await a.send(confirm(cmd,plan))
+  assert.equal(files.size,2)
+  assert(files.get(path).data.includes('local-only'))
+  assert(!files.get(path).data.includes('demo.invalid'))
+  const next=await a.send(cmd)
+  files.get(path).etag='"changed"'
+  assert.equal((await a.request(confirm(cmd,next))).ok,false)
+  const race=await a.send(cmd)
+  reject=true
+  assert.equal((await a.request(confirm(cmd,race))).ok,false)
+  reject=false
+  await a.save({id:'one',description:'changed',icon:null})
+  const download=transfer(await a.send(),'download')
+  const preview=await a.send(download)
+  assert.equal(preview.conflicts,1)
+  await a.send(confirm(download,preview))
+  assert.equal((await a.meta()).items[0].description,'local-only')
+  const upload = async (screenshots=false) => {
+    const cmd=transfer(await a.send(),'upload',{screenshots})
+    const plan=await a.send(cmd)
+    await a.send(confirm(cmd,plan))
+    return plan
+  }
+  const second={...node,url:'https://demo.invalid/new'}
+  await a.send(apply({before:node,after:second}))
+  await a.send({action:'syncDefault'})
+  await a.save({id:'one',description:'second address'})
+  const oldDownload=transfer(await a.send(),'download')
+  const oldPreview=await a.send(oldDownload)
+  assert.equal(oldPreview.skipped,1)
+  await a.send(confirm(oldDownload,oldPreview))
+  assert.equal((await a.meta()).items[0].description,'second address')
+  assert.equal((await upload()).conflicts,1)
+  const remote=()=>JSON.parse(files.get(path).data).manifest.rows.one.card
+  assert.equal(remote().description,'second address')
+  assert.equal(remote().icon,null)
+  assert.equal(a.native({action:'navigationCapture',id:'one',spaceId:'work',url:second.url,cover:png,wake:false,...versions(await a.send())}).ok,true)
+  await upload(true)
+  assert.equal(remote().screenshot,true)
+  await a.send(apply({before:second,after:{...node,url:'https://demo.invalid/third'}}))
+  await a.send({action:'syncDefault'})
+  await a.save({id:'one',description:'third address'})
+  assert.equal((await upload()).skipped,1)
+  assert.equal(remote().screenshot,true)
+  assert.equal((await upload(true)).conflicts,1)
+  assert.equal(remote().description,'third address')
+  assert.equal(remote().cover,null)
+  assert.equal(remote().screenshot,false)
+  await a.send({action:'preferences',syncPaused:true})
+  assert.equal((await a.request(transfer(await a.send(),'download'))).ok,false)
 })

@@ -1,6 +1,19 @@
-import type { NavigationMeta, NavItem, NavPin, NodeRecord, Space } from '@yopo/protocol'
+import type { NavigationMeta, NavItem, NavPin, NodeRecord, Space, SyncConfig } from '@yopo/protocol'
 import { t, spaceLabel } from './i18n.ts'
-import { redacted, type Index, type Route } from './library.ts'
+import { redacted, storageURL, type Index, type Route } from './library.ts'
+
+// Match navigation/transfer.rs and remote.rs. Never include account credentials.
+export function navigationObject(config: SyncConfig, spaceId: string) {
+  const url = storageURL(config.endpoint)
+  if (!url || url.search || url.hash || !spaceId || config.kind === 'local') return ''
+  if (config.kind === 's3') {
+    if (!config.bucket) return ''
+    url.pathname = '/' + config.bucket + '/yopo/v1/yopo.nav.v1.' + spaceId + '.json'
+  } else {
+    url.pathname = url.pathname.replace(/\/?$/, '/') + 'yopo-nav-v1-' + spaceId + '.json'
+  }
+  return url.href
+}
 
 export type NavView = 'mixed' | 'gallery' | 'compact'
 export type NavGroup = { space: Space; folder?: NodeRecord; path: string; nodes: NodeRecord[] }

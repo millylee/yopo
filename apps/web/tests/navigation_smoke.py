@@ -4,6 +4,7 @@
 # ///
 """Isolated browser smoke. All requests are fulfilled locally or rejected."""
 import base64
+import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,7 +19,7 @@ PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l
 
 def exercise(page):
     state = {
-        "ok": True, "revision": 9, "navigationVersion": 1, "navigationRevision": 1,
+        "ok": True, "revision": 9, "navigationVersion": 1, "navigationRevision": 1, "navigationTransferVersion": 1,
         "transferVersion": 1, "snapshots": [], "sync": [], "locale": "zh-CN",
         "defaultSync": dict(kind="local", lastSync=None, error=None, dirty=False,
                             endpoint="", username="", bucket="", region=""),
@@ -36,6 +37,7 @@ def exercise(page):
         del cards[f"x{i}"]
         state["nodes"][6+i]["url"] = f"https://site{i}.org/path"
     held, sites = [], []
+    transfers, archive = [], {"version": 1, "spaceId": "work"}
     cards["alpha"] = dict(id="alpha", description="Map colors", cover="a"*64)
     pins = [dict(id="beta", spaceId="work", rank=0)]
     images, errors, writes = [], [], []
@@ -75,6 +77,23 @@ def exercise(page):
                 writes.append(cmd)
                 state["navigationRevision"] += 1
                 return route.fulfill(json=dict(ok=True, navigationRevision=state["navigationRevision"]))
+            if cmd["action"] == "navigationTransfer":
+                assert cmd["spaceId"] == "work" and cmd["revision"] == state["revision"]
+                assert cmd["navigationRevision"] == state["navigationRevision"]
+                assert isinstance(cmd["screenshots"], bool)
+                if cmd["mode"] == "import":
+                    assert cmd["archive"] == archive
+                result = dict(ok=True, cards=2, pins=1, images=1, skipped=3, conflicts=1, removed=2)
+                if cmd["mode"] == "export":
+                    result["archive"] = archive
+                elif cmd.get("confirmed"):
+                    assert cmd["token"] == "d" * 64
+                    assert {k: v for k, v in cmd.items() if k not in {"token", "confirmed"}} == transfers[-1]
+                    state["navigationRevision"] += 1
+                else:
+                    result["token"] = "d" * 64
+                transfers.append(cmd)
+                return route.fulfill(json=dict(result, navigationRevision=state["navigationRevision"]))
             assert cmd["action"] == "navigationSave"
             assert cmd["revision"] == state["revision"] and cmd["navigationRevision"] == state["navigationRevision"]
             writes.append(cmd)
@@ -107,7 +126,7 @@ def exercise(page):
     page.set_default_timeout(5000)
     page.goto(ORIGIN + "/")
     expect(page.locator(".mixed article")).to_have_count(100)
-    expect(page.locator(".featured .site")).to_have_text("Beta")
+    expect(page.locator(".featured .site")).to_have_text(["Beta"])
     expect(page.locator(".info .favicon img").first).to_be_visible()
     assert 0 < len(images) < 100
     page.locator("[data-act=more]").click()
@@ -125,6 +144,7 @@ def exercise(page):
     expect(page.locator("article a")).not_to_have_attribute("title", state["nodes"][3]["url"])
     page.locator(".edit").click()
     expect(page.locator("#save")).to_be_disabled()
+    expect(page.locator("#modal")).to_contain_text("默认保存在本机")
     page.locator("textarea").fill("Test memo")
     page.locator("[name=pin]").check()
     page.locator("[name=icon]").set_input_files(dict(name="icon.png", mimeType="image/png", buffer=base64.b64decode(PNG.split(",")[1])))
@@ -132,7 +152,7 @@ def exercise(page):
     page.locator("#save").click()
     expect(page.locator("#modal")).to_have_count(0)
     query.fill("test memo")
-    expect(page.locator(".featured .site")).to_have_text("Alpha")
+    expect(page.locator(".featured .site")).to_have_text(["Alpha"])
     assert writes[-1]["pin"] == dict(spaceId="work", rank=1)
     page.locator(".edit").click()
     page.get_by_text("置顶", exact=True).click()
@@ -142,7 +162,7 @@ def exercise(page):
     expect(page.locator(".featured .site")).to_have_text(["Alpha", "Beta"])
     page.locator("[data-folder=tools]").click()
     page.locator("[data-folder=build]").click()
-    expect(page.locator(".site")).to_have_text("Alpha")
+    expect(page.locator(".site")).to_have_text(["Alpha"])
     page.locator("[data-act=manage]").click()
     expect(page.locator("#view .card")).to_have_count(1)
     assert page.url.endswith("#space/work/build")
@@ -150,12 +170,13 @@ def exercise(page):
     page.locator(".spaces [data-id=work]").click()
     expect(page.locator(".spaces [data-id=work]")).to_have_attribute("aria-pressed","true")
     query.fill("Shared")
-    expect(page.locator(".site")).to_have_text("Shared")
+    # React defers filtering. Wait for the entire result set before editing.
+    expect(page.locator(".site")).to_have_text(["Shared"])
     page.locator(".edit").click()
     page.locator("[name=pin]").check()
     page.locator("#save").click()
     expect(page.locator("#modal")).to_have_count(0)
-    expect(page.locator(".featured .site")).to_have_text("Shared")
+    expect(page.locator(".featured .site")).to_have_text(["Shared"])
     assert writes[-1]["pin"]["spaceId"] == "work"
     page.locator("[data-act=site-icons]").click()
     modal = page.locator(".nav-sites")
@@ -214,7 +235,65 @@ def exercise(page):
                 expect(page.locator(".results." + view)).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.evaluate("localStorage.getItem('yopo.layout')") is None
-    del state["navigationVersion"], state["navigationRevision"]
+    for i in range(201):
+        state["nodes"].append(dict(node(f"page{i}", f"Page {i}", space="home", sort=i+2),
+                                   url=f"https://site{i}.org/notes"))
+    page.reload()
+    page.locator("[data-act=site-icons]").click()
+    expect(modal.locator("li")).to_have_count(100)
+    modal.get_by_text("下一頁").click()
+    expect(modal.locator("li")).to_have_count(100)
+    modal.get_by_text("下一頁").click()
+    expect(modal.locator("li")).to_have_count(2)
+    expect(modal.get_by_text("下一頁")).to_be_disabled()
+    modal.get_by_text("上一頁").click()
+    expect(modal.locator("li")).to_have_count(100)
+    assert len(sites) == 5
+    page.locator("a[href='#sync/navigation']").click()
+    panel = page.locator("#navigation")
+    method, execute = panel.locator("[name=navMode]"), panel.locator("[data-act=navigation-transfer]")
+    expect(panel).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    with page.expect_download() as download:
+        execute.click()
+    assert json.loads(download.value.path().read_text()) == archive
+    assert not transfers[0]["screenshots"]
+    method.select_option("import")
+    panel.locator("[type=file]").set_input_files(dict(name="backup.json", mimeType="application/json",
+                                                       buffer=json.dumps(archive).encode()))
+    execute.click()
+    expect(panel.locator("[role=status]")).to_contain_text("衝突 1")
+    expect(panel.locator("[role=status]")).to_contain_text("將移除 2")
+    panel.locator("[name=screenshots]").check()
+    expect(panel.locator("[role=status]")).to_have_count(0)
+    execute.click()
+    expect(panel.locator("[role=status]")).to_be_visible()
+    execute.click()
+    expect(panel.locator("[role=status]")).to_have_count(0)
+    assert transfers[-1]["confirmed"] and transfers[-1]["screenshots"]
+    method.select_option("upload")
+    expect(execute).to_be_disabled()
+    state["defaultSync"].update(kind="webdav", endpoint="https://storage.invalid/", lastSync=100)
+    state["syncPaused"] = True
+    page.reload()
+    method.select_option("download")
+    expect(execute).to_be_disabled()
+    state["syncPaused"] = False
+    page.reload()
+    for mode in ["upload", "download"]:
+        if mode == "download":
+            state["defaultSync"].update(kind="s3", bucket="backups", region="us-east-1")
+            page.reload()
+        method.select_option(mode)
+        execute.click()
+        expect(panel.locator("[role=status]")).to_be_visible()
+        expect(panel.locator("[data-nav-target]")).to_have_text(
+            "https://storage.invalid/yopo-nav-v1-work.json" if mode == "upload" else
+            "https://storage.invalid/backups/yopo/v1/yopo.nav.v1.work.json")
+        execute.click()
+        expect(panel.locator("[role=status]")).to_have_count(0)
+        assert transfers[-1]["confirmed"] and not transfers[-1]["screenshots"]
+    del state["navigationVersion"], state["navigationRevision"], state["navigationTransferVersion"]
     page.goto(ORIGIN + "/")
     page.reload()
     expect(page.locator("#sidebar")).to_be_visible()
@@ -233,4 +312,4 @@ if __name__ == "__main__":
                 exercise(context.new_page())
         finally:
             browser.close()
-    print("PASS: Navigation, private search, local images, pin order, manager, locales, mobile and legacy mode")
+    print("PASS: Navigation, private search, local images, pin order, opt-in fetch, transfer, locales, mobile and legacy mode")

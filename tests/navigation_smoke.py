@@ -116,7 +116,7 @@ def exercise(work, browser, binary, prior):
         page.locator("[data-act=manage]").click()
         expect(page.locator("#view")).to_be_visible()
         expect(page.locator("#sidebar")).to_be_visible()
-        page.get_by_text("书签导航", exact=True).first.click()
+        page.locator("#sidebar [data-act=nav]").click()
         expect(cards).to_have_count(4)
         assert not errors, errors
         reads = [m for m in actions if m["action"] == "navigationImages"]
@@ -128,6 +128,32 @@ def exercise(work, browser, binary, prior):
         meta = api(base, action="navigationMeta")
         assert len(meta["items"]) == len(meta["pins"]) == 1
         assert "data:image" not in json.dumps([after, meta])
+        page.goto(base + "/#sync/navigation")
+        panel = page.locator("#navigation")
+        transfer = panel.locator("[data-act=navigation-transfer]")
+        panel.locator("[name=navSpace]").select_option("work")
+        expect(panel.locator("[name=screenshots]")).not_to_be_checked()
+        with page.expect_download() as exported:
+            transfer.click()
+        archive = work / "navigation.json"
+        exported.value.save_as(archive)
+        assert "site.invalid" not in archive.read_text(encoding="utf8")
+        api(base, action="navigationSave", id="project", description="Changed", cover=None,
+            revision=meta["revision"], navigationRevision=meta["navigationRevision"])
+        page.reload()
+        panel.locator("[name=navSpace]").select_option("work")
+        mode = panel.locator("[name=navMode]")
+        mode.select_option("upload")
+        expect(transfer).to_be_disabled()
+        mode.select_option("import")
+        panel.locator('input[type="file"]').set_input_files(archive)
+        transfer.click()
+        expect(panel.locator(".move-summary")).to_contain_text("冲突 1")
+        assert api(base, action="navigationMeta")["items"][0]["description"] == "Changed"
+        transfer.click()
+        expect(panel.locator(".move-summary")).to_be_hidden()
+        assert api(base, action="navigationMeta")["items"] == meta["items"]
+        assert api(base)["nodes"] == before["nodes"] and not errors
     if prior:
         shutil.copy2(prior, work / EXE)
         with daemon(work) as base:

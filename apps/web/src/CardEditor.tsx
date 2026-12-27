@@ -92,7 +92,7 @@ export function CardEditor({ editor }: { editor: Extract<Editor, { kind: 'card' 
     </label>
     <PagePreview node={node} revision={revision} useDescription={setDescription}
       useCover={cover => setImages(old => ({ ...old, cover }))}/>
-    <small>{t("仅保存在本机，其他浏览器打开同一导航页也能看到。常用排序不影响浏览器书签栏。")}</small>
+    <small>{t("默认保存在本机，其他浏览器打开同一导航页也能看到。常用排序不影响浏览器书签栏。")}</small>
   </Dialog>
 }
 
