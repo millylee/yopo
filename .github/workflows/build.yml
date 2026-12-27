@@ -7,6 +7,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      retry_store:
+        description: For one existing stable tag only, retry its verified Release in one store
+        type: choice
+        default: none
+        options: [none, chrome, edge, firefox]
       rehearsal_tag:
         description: Optional version to rehearse without tagging, releasing or submitting
         type: string
@@ -27,6 +32,7 @@ env:
 
 jobs:
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.retry_store == 'none'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -152,8 +158,65 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/github_release.py
 
+  store:
+    name: Submit to ${{ matrix.channel }}
+    needs: release
+    if: >-
+      always() && !cancelled() && github.repository == 'millylee/yopo' &&
+      github.ref_type == 'tag' && github.ref_protected &&
+      !contains(github.ref_name, '-') && github.ref_name != 'v0.9.0' &&
+      ((github.event_name == 'push' && needs.release.result == 'success' && needs.release.outputs.stable == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.rehearsal_tag == '' &&
+      contains(fromJSON('["chrome","edge","firefox"]'), inputs.retry_store)))
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.retry_store) || '["chrome","edge","firefox"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency: yopo-store-${{ matrix.channel }}
+    environment: store-${{ matrix.channel }}
+    permissions:
+      contents: read
+      statuses: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Authenticate the linked Chrome publisher service account
+        id: google
+        if: matrix.channel == 'chrome' && vars.CWS_AUTH_MODE == 'service-account'
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+          export_environment_variables: false
+          workload_identity_provider: ${{ vars.GOOGLE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+      - name: Submit verified release files to the existing store item
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STORE_CHANNEL: ${{ matrix.channel }}
+          RETRY_STORE: ${{ inputs.retry_store }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: python3 scripts/ci/stores.py
+
   experimental-cli:
-    if: (github.event_name == 'workflow_dispatch' && inputs.experimental_cli) || (github.ref_type == 'tag' && github.ref_protected)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.retry_store == 'none' && inputs.experimental_cli) ||
+      (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected)
     strategy:
       fail-fast: false
       matrix:
