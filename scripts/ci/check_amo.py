@@ -18,7 +18,8 @@ def rebuild(directory):
         with ZipFile(directory / f"yopo-{version}-amo-source.zip") as z:
             check_archive(z)
             z.extractall(temp)
-        for command in (["install", "--offline", "--frozen-lockfile"],
+        # RUNNER_TEMP and the checkout may use different drives and pnpm stores.
+        for command in (["install", "--prefer-offline", "--frozen-lockfile"],
                         ["--filter", "@yopo/extension", "build:firefox"]):
             subprocess.run([pnpm, *command], cwd=temp, check=True)
         built = Path(temp) / "apps/extension/.output/firefox-mv3"
