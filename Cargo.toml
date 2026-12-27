@@ -12,10 +12,11 @@ chrono = "0.4"
 directories = "6"
 hex = "0.4"
 hmac = "0.12"
+html5ever = "0.39"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1","server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp","ico"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls","json"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

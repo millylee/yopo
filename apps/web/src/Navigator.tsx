@@ -93,6 +93,9 @@ export function Navigator({ dark, toggleTheme }: { dark: boolean; toggleTheme():
         </Button>)}
       </nav>
       <div className="nav-actions">
+        {data.navigationVersion === 1 && <Button data-act="site-icons" className="tool" disabled={!writable}
+          title={t("补齐缺失图标")} aria-label={t("补齐缺失图标")}
+          onClick={() => meta && edit({ kind: 'icons', meta })}><Icon name="gallery"/></Button>}
         <Button data-act="manage" className="manage" aria-label={t("管理书签")} title={t("管理书签")}
           onClick={() => visit(space ? 'space' : 'all', space?.id, folder?.id)}>
           <Icon name="space"/><span>{t("管理书签")}</span>

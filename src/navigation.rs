@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
+pub mod extension;
 mod media;
+pub mod site;
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(bytes))
@@ -96,7 +98,10 @@ fn metadata(db: &Connection) -> Result<Value> {
 
 fn images(db: &Connection, req: &Value) -> Result<Value> {
     let requests = req["images"].as_array().context("缺少图片列表")?;
-    ensure!((1..=8).contains(&requests.len()), "每批可读取 1 至 8 张图片");
+    ensure!(
+        (1..=8).contains(&requests.len()),
+        "每批可读取 1 至 8 张图片"
+    );
     let mut images = Vec::new();
     let mut seen = HashSet::new();
     let mut st = db.prepare(

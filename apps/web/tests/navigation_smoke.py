@@ -32,6 +32,10 @@ def exercise(page):
     }
     state["nodes"][3]["url"] = "https://fixture:secret@example.org/alpha"
     cards = {f"x{i}": dict(id=f"x{i}", icon='b'*64) for i in range(160)}
+    for i in (5, 6, 7):
+        del cards[f"x{i}"]
+        state["nodes"][6+i]["url"] = f"https://site{i}.org/path"
+    held, sites = [], []
     cards["alpha"] = dict(id="alpha", description="Map colors", cover="a"*64)
     pins = [dict(id="beta", spaceId="work", rank=0)]
     images, errors, writes = [], [], []
@@ -56,6 +60,21 @@ def exercise(page):
                 assert 0 < len(batch) <= 8 and len(set((v["id"], v["kind"]) for v in batch)) == len(batch)
                 images.extend(batch)
                 return route.fulfill(json=dict(ok=True, images=[dict(i, data=PNG) for i in batch]))
+            if cmd["action"] == "navigationSite":
+                assert cmd["confirmed"] and cmd["revision"] == state["revision"]
+                sites.append(cmd)
+                if cmd["kind"] == "page":
+                    return route.fulfill(json=dict(ok=True, navigationRevision=state["navigationRevision"],
+                                                   status="ok", description="Page memo", cover=PNG))
+                state["navigationRevision"] += 1
+                if len(sites) == 1:
+                    held.append(route)
+                    return
+                return route.fulfill(json=dict(ok=True, navigationRevision=state["navigationRevision"], status="ok"))
+            if cmd["action"] == "navigationClearCache":
+                writes.append(cmd)
+                state["navigationRevision"] += 1
+                return route.fulfill(json=dict(ok=True, navigationRevision=state["navigationRevision"]))
             assert cmd["action"] == "navigationSave"
             assert cmd["revision"] == state["revision"] and cmd["navigationRevision"] == state["navigationRevision"]
             writes.append(cmd)
@@ -138,6 +157,48 @@ def exercise(page):
     expect(page.locator("#modal")).to_have_count(0)
     expect(page.locator(".featured .site")).to_have_text("Shared")
     assert writes[-1]["pin"]["spaceId"] == "work"
+    page.locator("[data-act=site-icons]").click()
+    modal = page.locator(".nav-sites")
+    expect(modal.locator("li")).to_have_count(4)
+    expect(modal).not_to_contain_text("secret")
+    expect(modal).not_to_contain_text("/path")
+    modal.locator("[name=siteFolder]").select_option("tools")
+    expect(modal.locator("li")).to_have_count(0)
+    modal.locator("[name=siteFolder]").select_option("")
+    expect(modal.locator(".primary")).to_be_disabled()
+    modal.locator("[type=checkbox]").check()
+    assert not sites
+    modal.locator(".primary").click()
+    modal.get_by_text("当前请求后暂停").click()
+    assert len(held) == 1
+    held.pop().fulfill(json=dict(ok=True, navigationRevision=state["navigationRevision"], status="ok"))
+    expect(modal.get_by_text("继续", exact=True)).to_be_visible()
+    assert len(sites) == 1
+    modal.get_by_text("继续", exact=True).click()
+    expect(modal.locator("progress")).to_have_attribute("value", "4")
+    assert [r["id"] for r in sites] == ["beta", "x5", "x6", "x7"]
+    modal.get_by_text("关闭", exact=True).click()
+    page.locator("[data-act=site-icons]").click()
+    modal.get_by_text("清除图标缓存", exact=True).click()
+    assert writes[-1]["action"] != "navigationClearCache"
+    modal.get_by_text("确认清除", exact=True).click()
+    expect(modal).to_have_count(0)
+    assert writes[-1]["action"] == "navigationClearCache"
+    page.locator(".edit").click()
+    page.locator(".page-preview summary").click()
+    expect(page.locator(".page-preview button")).to_be_disabled()
+    page.locator(".page-preview input").check()
+    page.locator(".page-preview button").click()
+    expect(page.locator(".page-preview img")).to_be_visible()
+    expect(page.locator("textarea")).to_have_value("")
+    expect(page.locator("#save")).to_be_disabled()
+    page.get_by_text("采用简介", exact=True).click()
+    page.get_by_text("采用封面", exact=True).click()
+    expect(page.locator("textarea")).to_have_value("Page memo")
+    page.locator("#save").click()
+    expect(page.locator("#modal")).to_have_count(0)
+    assert writes[-1]["description"] == "Page memo" and writes[-1]["cover"] == PNG
+    assert len(sites) == 5 and sites[-1]["kind"] == "page"
     page.locator(".spaces [data-id=home]").click()
     expect(page.locator(".featured")).to_have_count(0)
     page.locator(".theme").click()

@@ -5,6 +5,7 @@ import { Dialog } from './common'
 import { spaceLabel, t } from './i18n'
 import { redacted } from './library'
 import { LocalImage, thumbnail } from './navImages'
+import { PagePreview } from './NavSites'
 import { rankAt } from './navigationPlan'
 import { messageOf } from './useLibrary'
 import { useWorkspace, type Editor } from './workspace'
@@ -89,6 +90,8 @@ export function CardEditor({ editor }: { editor: Extract<Editor, { kind: 'card' 
       <input type="checkbox" name="preview" checked={preview} onChange={e => setPreview(e.target.checked)}/>
       {t("在混合视图中显示封面")}
     </label>
+    <PagePreview node={node} revision={revision} useDescription={setDescription}
+      useCover={cover => setImages(old => ({ ...old, cover }))}/>
     <small>{t("仅保存在本机，其他浏览器打开同一导航页也能看到。常用排序不影响浏览器书签栏。")}</small>
   </Dialog>
 }

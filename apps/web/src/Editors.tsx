@@ -8,6 +8,7 @@ import { TransferEditor } from './Transfer'
 import { CleanupEditor, ConflictEditor, RemoteCopyEditor, RestoreEditor } from './Recovery'
 import { Appearance } from './Spaces'
 import { CardEditor } from './CardEditor'
+import { IconTools } from './NavSites'
 import { useWorkspace, type Editor } from './workspace'
 
 function SpaceEditor({ before }: { before?: Space }) {
@@ -125,6 +126,7 @@ function NodeEditor({ editor }: { editor: Extract<Editor, { kind: 'node' }> }) {
 
 export function Editors({ editor }: { editor: Editor }) {
   switch (editor.kind) {
+    case 'icons': return <IconTools meta={editor.meta} />
     case 'card': return <CardEditor editor={editor} />
     case 'space': return <SpaceEditor before={editor.before} />
     case 'node': return <NodeEditor editor={editor} />

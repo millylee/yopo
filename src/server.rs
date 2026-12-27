@@ -134,6 +134,9 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":true})
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
+        "navigationSite" if !ipc => crate::navigation::site::handle(&app, &msg).await?,
+        "navigationOffline" if ipc => crate::navigation::extension::offline(&*app.db()?, &msg)?,
+        "navigationCapture" if ipc => crate::navigation::extension::capture(&app, &msg).await?,
         "navigationMeta" | "navigationImages" | "navigationSave" | "navigationClearCache"
             if !ipc =>
         {

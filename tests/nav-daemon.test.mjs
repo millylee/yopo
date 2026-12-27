@@ -155,3 +155,43 @@ test('legacy nodes, snapshots and operations remain independent of local cards',
   assert(!(await a.meta()).items.some(x=>x.id==='one'))
   assert(!(await a.meta()).pins.some(x=>x.id==='one'))
 })
+
+test('confirmed sites skip private targets, Native thumbnails are scoped and do not wake the daemon', async t=>{
+  const a=profile(t)
+  const offline={action:'navigationOffline',ids:['p','q'],revision:1,wake:false}
+  assert.equal(a.native(offline).ok,false)
+  await a.start()
+  const p={id:'p',type:'bookmark',parentId:null,title:'P',sort:0,url:'https://localhost/private',spaceId:'work',deletedAt:null}
+  const q={...p,id:'q',url:'https://user:pass@demo.invalid/'}
+  await a.send(apply(create(p),create(q)))
+  const site={action:'navigationSite',revision:1,id:'p',kind:'icon'}
+  assert.equal((await a.request(site)).ok,false)
+  for(const kind of ['icon','page']) {
+    assert.deepEqual(await a.send({...site,kind,confirmed:true}),{ok:true,status:'skipped',navigationRevision:0})
+  }
+  assert.equal((await a.request(offline)).ok,false)
+  assert.equal(a.native({...offline,ids:Array(9).fill('q')}).ok,false)
+  assert.equal(a.native({...offline,revision:0}).ok,false)
+  assert.deepEqual(a.native(offline).items,[p,q].map(({id,url,spaceId})=>({id,url,spaceId})))
+  await a.save({id:'p',icon:png,description:'offline'})
+  const capture={action:'navigationCapture',id:'p',spaceId:'work',url:p.url,cover:png,wake:false,...versions(await a.send())}
+  assert.equal((await a.request(capture)).ok,false)
+  for(const invalid of [{id:'q',url:q.url},{spaceId:'home'},{url:p.url+'x'},{revision:0},{navigationRevision:0},{cover:null}]) {
+    assert.equal(a.native({...capture,...invalid}).ok,false)
+  }
+  assert.equal(a.native(capture).ok,true)
+  assert.equal(a.native(capture).ok,false)
+  const [item]=a.native(offline).items
+  assert.equal(item.description,'offline')
+  assert.match(item.icon,/^data:image\/png;base64,/)
+  assert(!('cover' in item))
+  const screenshot=()=>a.sql(db=>db.prepare("SELECT screenshot FROM navigation_cards WHERE node_id='p'").get().screenshot)
+  assert.equal(screenshot(),1)
+  await a.save({id:'p',preview:true})
+  assert.equal(screenshot(),1)
+  await a.save({id:'p',cover:null})
+  assert.equal(screenshot(),0)
+  await a.stop()
+  assert.equal(a.native(offline).ok,false)
+  assert.equal(a.native(capture).ok,false)
+})

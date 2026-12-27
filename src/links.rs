@@ -31,7 +31,7 @@ fn public_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn public_link(raw: &str) -> Option<Url> {
+pub(crate) fn public_link(raw: &str) -> Option<Url> {
     let mut url = Url::parse(raw).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || url.port().is_some()
@@ -75,13 +75,13 @@ fn classify(code: u16) -> &'static str {
     }
 }
 
-async fn check(url: Url) -> Option<Value> {
-    let host = url.host_str()?;
-    let port = url.port_or_known_default()?;
-    let addrs: Vec<_> = tokio::net::lookup_host((host, port)).await.ok()?.collect();
-    let address = *addrs.first()?;
+pub(crate) async fn pinned_client(url: &Url) -> Result<Option<reqwest::Client>> {
+    let host = url.host_str().context("无效域名")?;
+    let port = url.port_or_known_default().context("无效端口")?;
+    let addrs: Vec<_> = tokio::net::lookup_host((host, port)).await?.collect();
+    let address = *addrs.first().context("解析地址失败")?;
     if !addrs.iter().all(|a| public_ip(a.ip())) {
-        return Some(json!({"status":"skipped","reason":"非公开网络地址"}));
+        return Ok(None);
     }
     // Pin to a validated result. A second DNS lookup could return a different address.
     let client = reqwest::Client::builder()
@@ -89,8 +89,14 @@ async fn check(url: Url) -> Option<Value> {
         .redirect(reqwest::redirect::Policy::none())
         .resolve(host, address)
         .timeout(Duration::from_secs(4))
-        .build()
-        .ok()?;
+        .build()?;
+    Ok(Some(client))
+}
+
+async fn check(url: Url) -> Option<Value> {
+    let Some(client) = pinned_client(&url).await.ok()? else {
+        return Some(json!({"status":"skipped","reason":"非公开网络地址"}));
+    };
     let code = client.head(url).send().await.ok()?.status().as_u16();
     Some(json!({"status":classify(code),"code":code}))
 }

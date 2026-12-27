@@ -180,7 +180,16 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
             "error":"扩展与本机程序协议不兼容，未提交改动。请先升级并核对备份。"}));
     }
     ensure!(
-        matches!(action, "state" | "open" | "apply" | "backup" | "watch"),
+        matches!(
+            action,
+            "state"
+                | "open"
+                | "apply"
+                | "backup"
+                | "watch"
+                | "navigationOffline"
+                | "navigationCapture"
+        ),
         "未知消息"
     );
     // Only a negative reply from the daemon is a known rejection. A transport
@@ -194,7 +203,10 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     if let Ok(v) = send(dir, &req).await {
         return Ok(reply(v));
     }
-    ensure!(action != "watch", "服务已断开");
+    ensure!(
+        !matches!(action, "watch" | "navigationOffline" | "navigationCapture"),
+        "服务已断开"
+    );
     if (wake_allowed || !dir.join("stopped").exists())
         && wake(dir).await.is_ok()
         && let Ok(v) = send(dir, &req).await
