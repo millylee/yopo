@@ -98,6 +98,22 @@ Windows x64 预览包解压到一个长期保留的目录。双击 `yopo.exe` �
 
 ## 接入原生书签
 
+### 从浏览器商店安装
+
+先在 [Yopo 官网](https://yopo.milly.me/#setup)下载 Windows x64 配套程序。三个浏览器都能使用同一个 `yopo.exe`。每个浏览器只需在当前 Windows 用户下注册一次，无需为每个空间或浏览器配置文件再装一个程序。
+
+| 对应商店 | 允许的扩展 ID | 仓库新版注册脚本 |
+| --- | --- | --- |
+| Chrome Web Store | `amgcoppimcnphahjpmimgonlleiflgdk` | `.\scripts\register-host.ps1 -Browser Chrome -Store` |
+| Microsoft Edge Add-ons | `boekofglnhkncggdoiockcnokmbdfeci` | `.\scripts\register-host.ps1 -Browser Edge -Store` |
+| Firefox Add-ons | `yopo@local.yopo.app` | `.\scripts\register-host.ps1 -Browser Firefox -Store` |
+
+只运行你需要的浏览器命令。0.9.0 首发 ZIP 里的脚本使用官网列出的完整命令，Chrome 和 Edge 通过 `-ExtensionId` 指定上表 ID，Firefox 省略 ID。Edge 取 **CRX ID**，产品编号和商店编号仅用于发布管理。可先加 `-WhatIf` 预览，注册后在扩展中点「检测连接」。
+
+**已有开发版**　请在原程序目录使用仓库新版脚本。同一路径、同一浏览器且旧注册由该脚本管理时，`-Store` 保留原开发版 ID，并追加对应的正式 ID。新增连接不会迁移扩展的本地数据。迁移前先完成同步，导出迁移备份，暂停并停用原扩展。请勿让两份扩展同时管理同一配置文件的书签树。确认新扩展恢复完成后，可用原 ID 和 `-Unregister` 单独移除开发版连接。给上述商店命令追加 `-Unregister` 只会撤销相应商店版的连接。脚本拒绝接管其他程序路径、内测安装器或被手动改动的清单。
+
+### 开发者加载
+
 1. 请先在全新的测试配置文件中体验。接入常用配置文件前，用浏览器的书签管理器将原书签导出为 HTML 单独保管。
 2. 在 Chrome 或 Edge 134+ 打开扩展管理页，开启开发者模式，加载已解压的 `apps/extension` 目录。复制扩展 ID。Firefox 用户请看下方独立步骤。
 3. 在解压目录的 PowerShell 中，只执行对应浏览器的命令。Chrome 和 Edge 即使显示相同 ID 也需要分别注册。Firefox 使用固定 ID。脚本默认查找仓库的 `target\release\yopo.exe` 或包根目录的 `yopo.exe`。

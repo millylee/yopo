@@ -1,5 +1,19 @@
 # 浏览器商店发布待办
 
+## 0.9.0 首次提审记录
+
+2026-12-27 已通过三家开发者后台提交公开审核。上架状态以后台为准。请在已有条目更新版本，保留对应的浏览器 ID 和 [Native Messaging 注册](operations.md#从浏览器商店安装)。
+
+| 渠道 | 标识与首次提交 | 核对入口 |
+| --- | --- | --- |
+| Chrome | `amgcoppimcnphahjpmimgonlleiflgdk`，审核通过后自动发布 | [Chrome 开发者后台](https://chrome.google.com/webstore/devconsole) |
+| Edge | CRX ID `boekofglnhkncggdoiockcnokmbdfeci`，Store ID `0RDCKF782XVD`，Product ID `f4c2b25b-4861-4acf-b174-d8280a92266d` | [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) |
+| Firefox | Gecko ID `yopo@local.yopo.app`，桌面版，版本记录 `6934210`，文件 `5478213`，已附审核源码 | [AMO 版本管理](https://addons.mozilla.org/en-US/developers/addon/yopo-bookmark-spaces/versions/6934210) |
+
+[官网](https://yopo.milly.me/)由 [pages 分支](https://github.com/millylee/yopo/tree/pages)发布。0.9.0 商店配套 ZIP 已交付审核，校验值见[下载清单](https://yopo.milly.me/downloads/SHA256SUMS.txt)。后续更新配套程序时另发新版本，保留已提交的下载及其校验值。Windows 内测安装器仍使用独立身份。
+
+## 后续版本
+
 **三个渠道都能从 GitHub Actions 构建并提交更新。** 首次创建 Chrome 和 Edge 商店条目要经过各自的开发者后台，Firefox 可通过接口首次提交。自动化可以跟踪提交状态，商店仍决定是否通过审核、何时上架。
 
 **当前进度**　[WXT 配置](../apps/extension/wxt.config.ts)和[构建检查](../scripts/verify-builds.mjs)已有四种本地产物。Windows 便携包、内测安装包和固定 ID 的内测副本均独立于商店发行。0.9.0 已准备[三语商店文案](store-listings.md)、[英文推广图](../scripts/marketing/README.md)及[构建工作流](../scripts/ci/README.md)。工作流不包含真实提审或商店凭据。

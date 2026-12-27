@@ -1,6 +1,6 @@
 # Yopo 浏览器商店上架草稿
 
-**状态**　以下为首发文案和审核操作稿，尚未对外提交。扩展标题和短描述沿用 [manifest 语言资源](../apps/extension/public/_locales)。提交前应核对浏览器正式 ID、可下载的配套 Windows 程序、隐私政策、支持联系方式和各渠道版本。不得把仅允许内测 ID 的安装器直接列为正式商店版的下载地址。
+**状态**　0.9.0 已按[首发记录](store-release.md)提交审核。以下是后续维护用的文案和审核步骤参考。扩展标题和短描述沿用 [manifest 语言资源](../apps/extension/public/_locales)。商店用户从[官网](https://yopo.milly.me/#setup)获取 Windows x64 便携程序，并按浏览器分别注册。不得把仅允许内测 ID 的安装器列为正式商店版的下载地址。
 
 ## 简体中文 · zh-CN
 
@@ -105,7 +105,7 @@ Data stays on your device by default. If you enable WebDAV or S3-compatible stor
 
 ### Reviewer notes · English
 
-1. Use a fresh browser profile on Windows x64. Install the matching Yopo desktop app from the download supplied with this submission. Select the browser during setup. This registers the Native Messaging host for the current Windows user.
+1. Use a fresh browser profile on Windows x64. Download the unsigned [Yopo desktop ZIP](https://yopo.milly.me/#setup) and extract it. Run the registration command shown for your browser from the folder containing yopo.exe, then start yopo.exe. This registers the Native Messaging host for the current Windows user.
 2. Create two test folders on the browser’s bookmarks bar and add sample links. In Yopo, check the connection, preview the bookmarks, choose Work, select one folder and confirm. Leave the other folder unselected.
 3. Switch to Home, then back to Work. The unselected folder remains visible. The selected folder returns with its children. Use Manage bookmarks to move a test item into the shared space.
 4. Open the local web app to inspect folders and duplicate URLs. Review the extension’s offline dashboard in its settings. These steps require no cloud account. Leave remote sync and optional link checks off unless testing them with authorized test data.
