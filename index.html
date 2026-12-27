@@ -54,9 +54,9 @@
 <ol>
 <li><h3 data-t="first">Back up your bookmarks</h3><p data-t="backup">Export your browser bookmarks. If you already use Yopo, finish syncing, export a migration backup and pause the old extension. Never run two copies on one bookmark tree.</p></li>
 <li><h3 data-t="second">Install the store extension</h3><p data-t="stores">Public store links are pending. If you already have the store extension, continue below. The desktop download does not install the extension.</p></li>
-<li><h3 data-t="third">Register the desktop app</h3><p data-t="register">Extract the ZIP to a permanent folder. In PowerShell, open the folder containing yopo.exe. Review the script and run the command for your browser. Enter only Yopo’s official store extension ID when prompted.</p>
-<details open><summary>Chrome 134+</summary><code>.\scripts\register-host.ps1 -Browser Chrome -ExtensionId (Read-Host "Yopo Chrome Web Store ID")</code></details>
-<details><summary>Microsoft Edge 134+</summary><code>.\scripts\register-host.ps1 -Browser Edge -ExtensionId (Read-Host "Yopo Edge Add-ons ID")</code></details>
+<li><h3 data-t="third">Register the desktop app</h3><p data-t="register">Extract the ZIP to a permanent folder. In PowerShell, open the folder containing yopo.exe. Review the script and run the command for your browser. These commands use the official store IDs. They do not apply to unpacked extensions.</p>
+<details open><summary>Chrome 134+</summary><code>.\scripts\register-host.ps1 -Browser Chrome -ExtensionId amgcoppimcnphahjpmimgonlleiflgdk</code></details>
+<details><summary>Microsoft Edge 134+</summary><code>.\scripts\register-host.ps1 -Browser Edge -ExtensionId boekofglnhkncggdoiockcnokmbdfeci</code></details>
 <details><summary>Firefox 140+</summary><code>.\scripts\register-host.ps1 -Browser Firefox</code></details></li>
 <li><h3 data-t="fourth">Choose what to manage</h3><p data-t="enable">Start yopo.exe. Open the extension, test the connection and preview your bookmarks. Select folders and confirm the backup before enabling spaces. If registration conflicts with a previous setup, stop and contact support.</p></li>
 </ol></section>
