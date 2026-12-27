@@ -1,6 +1,7 @@
 mod links;
 mod model;
 mod native;
+mod navigation;
 mod preferences;
 mod remote;
 mod server;

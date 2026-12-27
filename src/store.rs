@@ -189,7 +189,8 @@ pub fn state(db: &Connection, request: &Value, native: bool) -> Result<Value> {
     let rev = revision(db)?;
     let lib = Library::load(db)?;
     let mut result = json!({"ok":true,"revision":rev,"spaces":space_prefs::list(db)?,
-        "transferVersion":1,"spacePrefsVersion":1});
+        "transferVersion":1,"spacePrefsVersion":1,
+        "navigationVersion":1,"navigationRevision":crate::navigation::revision(db)?});
     if public_conflict(db)? {
         result["publicConflict"] = json!(true);
     }

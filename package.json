@@ -13,7 +13,7 @@
     "verify:builds": "node scripts/verify-builds.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "test:daemon": "node --test tests/daemon.test.mjs",
+    "test:daemon": "node --test tests/*.test.mjs",
     "stage:chrome": "node scripts/stage-chrome.mjs"
   }
 }

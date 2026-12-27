@@ -134,6 +134,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":true})
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
+        "navigationMeta" | "navigationImages" | "navigationSave" | "navigationClearCache"
+            if !ipc =>
+        {
+            crate::navigation::web(&app, &msg).await?
+        }
         "checkLinks" if !ipc => crate::links::inspect(&app, &msg).await?,
         "previewRestore" if !ipc => store::command(&mut *app.db()?, &msg, false)?,
         "previewCleanup" | "cleanup" if !ipc => store::maintenance(&app, &msg)?,

@@ -74,3 +74,40 @@ CREATE VIEW IF NOT EXISTS effective_sync AS
  COALESCE(d.bucket,c.bucket) AS bucket, COALESCE(d.region,c.region) AS region,
  c.last_sync,c.error,c.dirty,c.conflict_tag
  FROM sync c LEFT JOIN default_sync d ON c.kind='inherit';
+
+-- Navigation is local. Legacy clients can continue replacing eight-column
+-- nodes, including a URL or workspace change, without migrating these rows.
+CREATE TABLE IF NOT EXISTS navigation_state(
+ id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO navigation_state(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS navigation_assets(
+ key TEXT PRIMARY KEY,data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 100000)
+);
+CREATE TABLE IF NOT EXISTS navigation_cache(
+ key TEXT PRIMARY KEY,asset TEXT,description TEXT,updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS navigation_cards(
+ node_id TEXT NOT NULL,space_id TEXT NOT NULL,url_hash TEXT NOT NULL,
+ description TEXT NOT NULL DEFAULT '',preview INTEGER,icon TEXT,cover TEXT,
+ screenshot INTEGER NOT NULL DEFAULT 0,
+ auto_icon TEXT REFERENCES navigation_cache(key) ON DELETE SET NULL,
+ PRIMARY KEY(node_id,space_id,url_hash)
+);
+CREATE INDEX IF NOT EXISTS navigation_auto ON navigation_cards(auto_icon);
+CREATE TABLE IF NOT EXISTS navigation_pins(
+ space_id TEXT NOT NULL,node_id TEXT NOT NULL,owner TEXT NOT NULL,
+ url_hash TEXT NOT NULL,rank REAL NOT NULL,
+ PRIMARY KEY(space_id,node_id,owner,url_hash)
+);
+-- All consumers resolve asset references through the active bookmark.
+-- Callers must also compare url_hash to the current URL before returning it.
+CREATE VIEW IF NOT EXISTS navigation_items AS
+ SELECT c.node_id,c.space_id,c.url_hash,n.url,c.description,c.preview,
+        coalesce(i.key,a.key) AS icon,b.key AS cover,i.key IS NULL AND a.key IS NOT NULL AS auto_icon
+ FROM navigation_cards c JOIN nodes n ON n.id=c.node_id AND n.space_id=c.space_id
+ LEFT JOIN navigation_assets i ON i.key=c.icon
+ LEFT JOIN navigation_assets b ON b.key=c.cover
+ LEFT JOIN navigation_cache k ON k.key=c.auto_icon
+ LEFT JOIN navigation_assets a ON a.key=k.asset
+ WHERE n.kind='bookmark' AND n.deleted_at IS NULL;
