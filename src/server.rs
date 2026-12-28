@@ -191,6 +191,13 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
 }
 
 pub async fn serve(listener: TcpListener, app: Arc<App>) -> Result<()> {
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    #[cfg(unix)]
+    let terminated = terminate.recv();
+    #[cfg(not(unix))]
+    let terminated = std::future::pending::<()>();
+    tokio::pin!(terminated);
     let bg = app.clone();
     let task = tokio::spawn(async move {
         let mut failures = std::collections::HashMap::new();
@@ -231,6 +238,7 @@ pub async fn serve(listener: TcpListener, app: Arc<App>) -> Result<()> {
         tokio::select! {
             _=app.stop.notified()=>break,
             _=tokio::signal::ctrl_c()=>break,
+            _=&mut terminated=>break,
             stream=listener.accept()=>{
                 let (socket,_)=stream?;
                 let Ok(permit)=permits.clone().try_acquire_owned() else {continue};

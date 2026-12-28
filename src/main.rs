@@ -9,6 +9,8 @@ mod store;
 mod sync;
 #[cfg(windows)]
 mod tray;
+#[cfg(unix)]
+mod unix;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::Connection;
@@ -103,6 +105,17 @@ async fn serve(dir: &Path) -> Result<()> {
 async fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let arg = args.next().unwrap_or_else(|| "open".to_owned());
+    // Older versions of Finder pass a process serial number on app launch.
+    #[cfg(target_os = "macos")]
+    let arg = if arg.starts_with("-psn_") && args.len() == 0 {
+        "open".to_owned()
+    } else {
+        arg
+    };
+    if matches!(arg.as_str(), "--help" | "-h") {
+        println!("yopo [open|serve|native|status|stop|check|probe]");
+        return Ok(());
+    }
     let dir = match std::env::var_os("YOPO_DATA_DIR") {
         Some(value) => PathBuf::from(value),
         None => directories::BaseDirs::new()
@@ -110,14 +123,10 @@ async fn main() -> Result<()> {
             .data_local_dir()
             .join("Yopo"),
     };
-    fs::create_dir_all(&dir)?;
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if std::env::var_os("YOPO_DATA_DIR").is_none() {
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        }
-    }
+    unix::prepare_directory(&dir, arg != "open")?;
+    #[cfg(not(unix))]
+    fs::create_dir_all(&dir)?;
     match arg.as_str() {
         "check" | "probe" => sync::check_directory(&dir, arg == "probe").await?,
         "serve" => serve(&dir).await?,
@@ -141,13 +150,12 @@ async fn main() -> Result<()> {
                 "本机地址无效"
             );
             println!("{url}");
+            #[cfg(unix)]
+            unix::open(url).await?;
             #[cfg(windows)]
-            let browser = "explorer.exe";
-            #[cfg(target_os = "macos")]
-            let browser = "open";
-            #[cfg(not(any(windows, target_os = "macos")))]
-            let browser = "xdg-open";
-            std::process::Command::new(browser).arg(url).spawn()?;
+            std::process::Command::new("explorer.exe")
+                .arg(url)
+                .spawn()?;
         }
         "status" | "stop" => {
             let resp = native::send(
@@ -157,9 +165,12 @@ async fn main() -> Result<()> {
             .await
             .context("本地服务未运行")?;
             ensure!(resp["ok"] == true, "无法连接服务");
+            #[cfg(unix)]
+            if arg == "stop" {
+                unix::wait_stopped(&dir).await?;
+            }
             println!("{resp}");
         }
-        "--help" | "-h" => println!("yopo [open|serve|native|status|stop|check|probe]"),
         _ => bail!("使用 yopo --help 查看命令"),
     }
     Ok(())

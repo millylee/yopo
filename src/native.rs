@@ -147,7 +147,9 @@ pub async fn wake(dir: &Path) -> Result<Value> {
             cmd.creation_flags(0x08000000).spawn()?;
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    crate::unix::spawn_daemon(&mut cmd)?;
+    #[cfg(not(any(unix, windows)))]
     cmd.spawn()?;
     for _ in 0..80 {
         tokio::time::sleep(Duration::from_millis(100)).await;
