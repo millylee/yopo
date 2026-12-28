@@ -16,6 +16,7 @@
 <p align="center">
   <a href="https://yopo.milly.me/">体验空间切换</a> ·
   <a href="https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip"><strong>下载 Windows x64 版</strong></a> ·
+  <a href="packaging/unix/README.txt">macOS 与 Linux 安装</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="#产品界面">产品界面</a> ·
   <a href="#工作原理">工作原理</a> ·
@@ -34,11 +35,16 @@
 
 ## 快速上手
 
-桌面版适用于 **Windows x64**，支持简体中文、繁體中文和 English。浏览器扩展支持 Chrome 134+、Edge 134+ 和 Firefox 桌面版 140+。
+浏览器扩展支持 Chrome 134+、Edge 134+ 和 Firefox 桌面版 140+。导航页和扩展提供简体中文、繁體中文和 English。
+
+已发布的 0.9.0 提供 Windows x64 配套程序。macOS（Apple Silicon、Intel）和 Linux（ARM64、x64）可从 [Actions](https://github.com/millylee/yopo/actions/workflows/build.yml) 的成功构建下载对应的 `yopo-unix-*` 测试包，或[从源码构建](docs/development.md#macos-与-linux)。
 
 ### 先试用导航页
 
-下载 [Windows 配套程序 ZIP](https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip)，解压到固定目录，双击 `yopo.exe`。浏览器会打开[本机导航页](http://127.0.0.1:17321/)。试着在「工作」和「家庭」各添加一个网址，再把常用的日历放进「公共空间」，看看两边分别显示哪些书签。
+- **Windows**　下载 [Windows 配套程序 ZIP](https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip)，解压到固定目录，双击 `yopo.exe`。
+- **macOS 与 Linux**　解压包内的 `.tar.gz`，进入解压目录运行 `./install.sh`。macOS 在访达中打开 `~/Applications/Yopo.app`，Linux 在应用菜单中打开 Yopo。macOS 测试包未经 Apple 公证。详见[安装、升级与卸载说明](packaging/unix/README.txt)。
+
+浏览器会打开[本机导航页](http://127.0.0.1:17321/)。试着在「工作」和「家庭」各添加一个网址，再把常用的日历放进「公共空间」，看看两边分别显示哪些书签。
 
 单独使用导航页无需安装扩展，也不会读取浏览器原有的书签。在这里点选空间只改变页面显示的内容。
 
@@ -47,7 +53,7 @@
 ### 让浏览器书签栏跟着切换
 
 1. **先备份。** 从浏览器的书签管理器导出一份 HTML 备份，再在书签栏新建一个测试文件夹，放入两个网址。
-2. **连接扩展。** 按[安装指南](https://yopo.milly.me/#setup)添加扩展并注册连接。每款浏览器分别注册一次，共用同一个 `yopo.exe`。
+2. **连接扩展。** 给需要接入的浏览器安装扩展。Windows 按[安装指南](https://yopo.milly.me/#setup)逐个注册，macOS 和 Linux 由安装脚本完成注册。各浏览器共用同一个本机程序。
 3. **选择书签。** 点击扩展栏里的小章鱼，选择「连接服务并预览」。把初始空间设为「工作」，只勾选测试文件夹，再点「备份并启用」。
 4. **切换空间。** 在扩展里切到「家庭」，测试文件夹会收进浏览器的 Yopo 目录。切回「工作」，文件夹和里面的两个网址就会按原来的顺序回来。
 

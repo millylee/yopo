@@ -1,6 +1,6 @@
 # 从源码运行 Yopo
 
-以下命令在 Windows x64 的 PowerShell 中从仓库根目录运行。只想使用已发布的程序时，可直接看[安装与接入](operations.md#从浏览器商店安装)。
+本页从仓库根目录运行命令。Windows x64 使用 PowerShell，macOS 和 Linux 使用下方的终端命令。只想使用已发布的程序时，可直接看[安装与接入](operations.md#从浏览器商店安装)。
 
 ## 本机服务
 
@@ -14,6 +14,24 @@ cargo build --release --locked
 `open` 启动或复用本机服务并打开导航页。使用 `serve` 在前台运行，`status` 查看地址，`stop` 退出。默认地址为 `http://127.0.0.1:17321/`。
 
 **开发页写入的是它所连接的书签库。** 若本机已有日常使用的 Yopo，请先按 [Web 开发说明](../apps/web/README.md#使用独立数据开发)设置独立的数据目录和端口，使用测试配置文件。避免覆盖正在运行的 `yopo.exe`，编译时可以另指定 `--target-dir`。
+
+## macOS 与 Linux
+
+使用 Rust stable 和系统编译工具。macOS 需要 Xcode 命令行工具。Ubuntu 24.04 的构建依赖包括 `build-essential pkg-config libssl-dev libdbus-1-dev`。仓库已包含编译好的导航页资源。请在一个新的终端会话中用临时目录试跑。
+
+```sh
+cargo build --locked --release
+export YOPO_DATA_DIR="$(mktemp -d)" YOPO_PORT=0
+./target/release/yopo open
+./target/release/yopo status
+./target/release/yopo stop
+```
+
+端口 0 表示让系统挑选空闲端口，`open` 输出实际地址并启动桌面浏览器。无桌面环境可改用 `serve`。显式指定的数据目录须由当前用户持有且权限为 700。浏览器扩展会连接其注册的本机程序，试跑时请勿连接日常浏览器配置。
+
+运行时与安装测试分别使用 `YOPO_TEST_BIN="$PWD/target/release/yopo" python3 tests/unix_runtime.py` 和 `python3 tests/unix_install.py`。若手动测试 WebDAV 或 S3，先准备隔离的系统登录会话。换设备、系统账号或移动数据目录后，需要重新输入同步凭据。
+
+在干净检出中用 Python 3.11+ 运行 `python3 scripts/ci/artifacts.py --unix`，安装包和校验文件位于新建的 `dist/ci`。macOS 在本机生成临时签名的应用包，Linux 打包当前架构的程序和桌面图标。见[安装说明](../packaging/unix/README.txt)。
 
 ## 前端工作区
 

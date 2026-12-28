@@ -4,9 +4,10 @@
 
 | 触发方式 | 可下载的 Actions 制品 |
 | --- | --- |
-| PR、分支推送、普通版本标签 | 构建报告和 `SHA256SUMS` |
+| PR、分支推送 | Windows 构建报告和 `SHA256SUMS`，以及下述四个桌面构建 |
+| 未受保护的版本标签 | Windows 构建报告和 `SHA256SUMS` |
 | 手动构建、受保护的版本标签 | 报告、四份扩展 ZIP、源码、审核源码、Windows 程序、商店配套包、便携包、内测安装器、英文素材 |
-| 手动勾选 `experimental_cli`、受保护的版本标签 | 另有 Linux 与 macOS CLI 试验包和各自的校验值 |
+| 手动勾选 `experimental_cli`、填写演练版本或推送受保护的版本标签 | 另有 Linux 与 macOS 桌面包，分别提供 x64 和 ARM64 |
 
 Actions 临时制品保留 14 天。受保护的新版本标签还会产生独立的 GitHub Release，公开附件不受 14 天期限约束。内测安装器和 Windows 程序均未签名。商店 ZIP 为提审输入，正式签名版由各商店分发。
 
@@ -50,4 +51,6 @@ uv run --no-project python scripts/ci/artifacts.py --with-media
 
 安装器烟测只允许在空白的 GitHub 托管 Windows 机器上执行。检测到已有数据、注册、进程或程序目录会立即退出。测试以非交互方式安装，读取 Chrome、Edge 和 Firefox 的 Host 清单并按浏览器参数交换本机消息，保存一个虚构书签，两次重装验证新标签页从默认关闭到勾选启用、再取消，最后卸载并核对数据库保留。浏览器商店安装、人工授权、使用真实云服务和直接通过浏览器查找系统注册仍需另验。
 
-非 Windows 试验包仅提供 CLI 和本机网页，建议用独立的数据目录及 `yopo serve` 试用。尚未提供这些平台的凭据存储、托盘或浏览器注册安装程序。
+Linux 和 macOS 使用原生 runner 构建。每项任务在临时用户目录验证安装、重装、三款浏览器的宿主消息和卸载。测试用本机 WebDAV/S3 模拟服务以及专用钥匙串或 Secret Service。默认不在开发者桌面钥匙串中运行凭据测试。`experimental_cli` 沿用旧输入名，实际产物为 `yopo-unix-{linux,macos}-{x64,arm64}`，内含安装归档、报告和校验值。macOS 应用仅有临时签名。
+
+发布演练和受保护标签构建均按精确文件名、版本、提交和 SHA-256 核对四份归档，再与 Windows 和扩展制品合并清单。缺少任何一份时停止发布。分支构建不创建 Release，也不触发商店提审。

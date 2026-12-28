@@ -10,7 +10,7 @@
 | macOS | [本机临时签名](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)不需要付费会员，适合开发验证 | 站外分发通常使用 [Developer ID](https://developer.apple.com/help/glossary/developer-id-certificate/) 和 [Apple 公证](https://developer.apple.com/news/?id=saqachfa)。会员通常为每年 99 美元，符合条件的非营利组织、教育机构或政府实体可以[申请减免](https://developer.apple.com/help/account/membership/fee-waivers/) |
 | Linux | 可用自己管理的 GPG 密钥签署校验清单，或使用 [Sigstore/Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/) 为发布归档生成验证包。提前确认签名身份与透明日志的公开范围 | 用户需验证可信密钥指纹或约定的构建身份。发行版包管理器有各自的签名要求。[AppImage 签名说明](https://docs.appimage.org/packaging-guide/optional/signatures.html) |
 
-macOS 和 Linux 的可选流水线现阶段只构建 CLI 试验归档，尚无完整的桌面集成和签名流程。Windows 的个人自签名证书也不会自动被其他机器信任。浏览器的商店签名与桌面应用签名互相独立，参见[商店发布清单](store-release.md)。
+macOS 测试包用 `codesign --sign -` 对 Yopo.app 作临时签名，打包前和解包后都验证签名。它未使用 Developer ID，也未通过 Apple 公证。Linux 归档提供 SHA-256 校验值，尚无独立签名。Windows 的个人自签名证书也不会自动被其他机器信任。浏览器的商店签名与桌面应用签名互相独立，参见[商店发布清单](store-release.md)。
 
 ## Windows 签名顺序
 

@@ -59,6 +59,7 @@ Google 默认走 OIDC 短期令牌，无需下载私钥。身份条件限定仓�
 
 ### 归档和故障恢复
 
+- 新版本的受保护标签会同时构建 Linux 和 macOS 的 x64、ARM64 四个桌面包。发布任务只接受同一次运行、同一提交和同一标签下的归档，校验后将它们纳入 Release 和统一的 `SHA256SUMS`。0.9.0 的历史附件保持原样。
 - 正式下载固定使用 [Yopo-Windows-x64-Store.zip](https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip) 和 [SHA256SUMS](https://github.com/millylee/yopo/releases/latest/download/SHA256SUMS)，每个历史版保留在 [Releases](https://github.com/millylee/yopo/releases)。审核说明使用对应标签的下载地址。
 - 创建 Release 前核对提交和标签。在草稿中上传全部附件，检查 GitHub 返回的 SHA-256 后公开。已有版本只读验证，不覆盖。若遇到未完成草稿，先核对原构建附件与校验值，补全前不要推送同名标签或覆盖已发布的附件。
 - 提审只使用最新正式版。三个商店相互独立。缺少密钥或一个渠道失败不会删除 Release 或中断另外两家。可在 Actions 或 GitHub 提交状态中查看 `yopo/<tag>/<channel>`。成功表示商店已受理，公开时间由审核决定。

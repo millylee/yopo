@@ -12,11 +12,11 @@ macOS   在访达中打开 ~/Applications/Yopo.app。
         请先核对下载来源和发布的 SHA-256 校验值。
 
 Linux   从应用菜单启动 Yopo，或在终端运行 ~/.local/bin/yopo open。
-        需要桌面浏览器、xdg-open、libssl3 和 libdbus-1-3。
+        需要桌面浏览器、xdg-open 或 gio open、libssl3 和 libdbus-1-3。
 
 WebDAV 和 S3 同步需要已解锁的用户凭据存储。macOS 使用系统钥匙串，Linux
 需要桌面会话的 D-Bus 和 Secret Service（例如 GNOME Keyring）。没有解锁
-凭据存储时仍可管理本地书签。换设备后请重新输入同步凭据。
+凭据存储时仍可管理本地书签。更换设备、用户或移动数据目录后请重新输入同步凭据。
 
 升级与卸载
 
