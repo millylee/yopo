@@ -26,6 +26,7 @@ case "$RUNNER_OS" in
     export -f test_session
     dbus-run-session -- bash -eu -o pipefail -c '
       openssl rand -hex 24 | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+      gdbus wait --session --timeout 10 org.freedesktop.secrets
       test_session
     '
     ;;

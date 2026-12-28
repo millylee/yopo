@@ -86,6 +86,16 @@ async fn serve(dir: &Path) -> Result<()> {
     let app = Arc::new(App::new(dir, listener.local_addr()?.port())?);
     native::drain(&app)?;
     let tmp = dir.join("session.tmp");
+    #[cfg(unix)]
+    let mut f = {
+        // An interrupted older build may have left a permissive temp file.
+        // Replace its directory entry under the lock, never follow a link.
+        if tmp.symlink_metadata().is_ok() {
+            fs::remove_file(&tmp)?;
+        }
+        fs::File::create_new(&tmp)?
+    };
+    #[cfg(not(unix))]
     let mut f = fs::File::create(&tmp)?;
     f.write_all(&serde_json::to_vec(&app.session)?)?;
     f.sync_all()?;

@@ -39,8 +39,8 @@ function profile(t, executable=exe) {
   }
   return {
     get base(){return base},dir,stop,request,
-    async start(){
-      child=spawn(executable,['serve'],{env,windowsHide:true})
+    async start(overrides={}){
+      child=spawn(executable,['serve'],{env:{...env,...overrides},windowsHide:true})
       const ready=await new Promise((ok,no)=>{
         child.stdout.once('data',d=>ok(String(d)))
         child.stderr.once('data',d=>no(Error(String(d))))
@@ -321,6 +321,43 @@ function readLibrary(files,kind='webdav'){
   for(const snapshot of Object.values(library.spaces))assert.equal(snapshot.schema,1)
   return library.spaces
 }
+
+test('missing Linux D-Bus preserves protected credentials and offline edits until sync resumes',
+  {skip:process.platform!=='linux'||!testCredentials},async t=>{
+    const {DatabaseSync}=await import('node:sqlite')
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), config=defaultConfig('webdav',url)
+    const update={...config,username:'other',password:crypto.randomUUID()}
+    function stored(){
+      const path=join(a.dir,'yopo.db')
+      for(const name of [path,path+'-wal']){
+        const bytes=readFileSync(name)
+        for(const password of [config.password,update.password])assert(!bytes.includes(password))
+      }
+      const db=new DatabaseSync(path,{readOnly:true})
+      try{return db.prepare('SELECT username,secret FROM default_sync').get()}
+      finally{db.close()}
+    }
+    await a.start()
+    await a.send(config)
+    await a.send(syncDefault)
+    const before=stored()
+    await a.stop()
+    await a.start({DBUS_SESSION_BUS_ADDRESS:'unix:path='+join(a.dir,'missing-bus')})
+    for(const command of [syncDefault,update]){
+      const result=await a.request(command)
+      assert.equal(result.ok,false)
+      assert.match(result.error,/Secret Service/)
+    }
+    const local=bookmark('offline')
+    await a.send(batch(change(local)))
+    assert.deepEqual((await a.send()).nodes,[local])
+    assert.deepEqual(stored(),before)
+    await a.stop()
+    await a.start()
+    await a.send(syncDefault)
+    assert.deepEqual(readLibrary(files).work.nodes.offline,local)
+  })
 
 test('bookmark userinfo survives native transfer, restart and WebDAV sync, without relaxing endpoint rules',
   {skip:!testCredentials},async t=>{

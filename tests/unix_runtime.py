@@ -100,7 +100,11 @@ def exercise(exe, root):
         assert not any(data.iterdir())
         print("PASS Chrome, Edge and Firefox hostInfo without creating a library")
 
+        unrelated = root / "unrelated"
+        unrelated.write_bytes(b"unchanged")
+        (data / "session.tmp").symlink_to(unrelated)
         url = cold_launch(exe, chrome, env)
+        assert not session.is_symlink() and unrelated.read_bytes() == b"unchanged"
         assert json.loads(cli("status").stdout)["url"] == url
         assert native(firefox, action="open")["url"] == url
         assert native(edge, action="state")["url"] == url
@@ -119,8 +123,12 @@ def exercise(exe, root):
         assert stopped.exists() and not session.exists()
         assert not native(edge, action="state", wake=False)["ok"]
         assert not session.exists()
+        stale = data / "session.tmp"
+        stale.write_bytes(b"interrupted")
+        stale.chmod(0o644)
         reopened = native(firefox, action="open")
         assert reopened["ok"] and not stopped.exists()
+        assert stat.S_IMODE(session.stat().st_mode) == 0o600
         assert json.loads(session.read_bytes())["key"] != key
         cli("stop")
         assert not session.exists()

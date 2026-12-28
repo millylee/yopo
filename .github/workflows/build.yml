@@ -263,7 +263,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install --no-install-recommends -y pkg-config libssl-dev libdbus-1-dev gnome-keyring dbus-daemon
+          sudo apt-get install --no-install-recommends -y pkg-config libssl-dev libdbus-1-dev gnome-keyring dbus-daemon libglib2.0-bin
       - name: Build the companion and test the native runtime
         run: |
           python3 scripts/ci/release_version.py
