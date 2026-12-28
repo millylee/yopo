@@ -6,17 +6,16 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
-import platform
 import re
 import shutil
 import struct
 import subprocess
 import sys
-import tarfile
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from release_version import MANIFESTS, Release, check_checkout
+from unix_bundle import package_desktop
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -125,7 +124,7 @@ def windows(output, release, target_dir):
     source = output / f"yopo-{release}-source.zip"
     raw = git_bytes_archive(
         "README.md", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-        "apps/extension", "apps/web", "packages", "assets/brand", "scripts",
+        "apps/extension", "apps/web", "packages", "assets/brand", "scripts", "packaging/unix",
         "src", "Cargo.toml", "Cargo.lock", "build.rs", "tests", "docs", "LICENSE",
         ":(exclude)apps/web/app.js", ":(exclude)apps/web/styles.css", ":(exclude)apps/web/index.html")
     with ZipFile(raw) as original, ZipFile(source, "x", compression=ZIP_DEFLATED) as dest:
@@ -176,25 +175,6 @@ def amo_source(source, output):
               "Reviewer sources do not match the release")
 
 
-def experimental(output, release, target_dir):
-    check(sys.platform in {"linux", "darwin"}, "Experimental builds require Linux or macOS")
-    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
-    system = "macos" if sys.platform == "darwin" else "linux"
-    folder = f"yopo-{release}-{system}-{arch}-experimental"
-    note = (
-        "Experimental unsigned CLI. Run ./yopo serve to use the loopback navigation page.\n"
-        "The Windows native host installer and tray are not included. Remote storage\n"
-        "credentials are currently supported only on Windows. Use disposable data.\n"
-    ).encode()
-    exe = target_dir / "release/yopo"
-    check(exe.is_file() and not exe.is_symlink() and os.access(exe, os.X_OK), "Missing CLI executable")
-    with tarfile.open(output / (folder + ".tar.gz"), "x:gz") as archive:
-        archive.add(exe, arcname=folder + "/yopo", recursive=False)
-        info = tarfile.TarInfo(folder + "/README.txt")
-        info.size = len(note)
-        archive.addfile(info, io.BytesIO(note))
-
-
 def english_media(output, release):
     bundle = DIST / f"yopo-{release}-store-en.zip"
     sizes = {name+".png": (1280, 800) for name in
@@ -213,7 +193,7 @@ def english_media(output, release):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--experimental-cli", action="store_true")
+    parser.add_argument("--unix", "--experimental-cli", action="store_true")
     parser.add_argument("--with-media", action="store_true", help="Include the reviewed English promo ZIP")
     parser.add_argument("--target-dir", type=Path, default=Path("target"),
                         help="Cargo build directory, relative to the repository root or absolute")
@@ -224,7 +204,7 @@ def main():
     output = DIST / "ci"
     # Never mix stale files, partial builds or locally signed releases in CI.
     output.mkdir(parents=True, exist_ok=False)
-    (experimental if args.experimental_cli else windows)(output, release, (ROOT / args.target_dir).resolve())
+    (package_desktop if args.unix else windows)(output, release, (ROOT / args.target_dir).resolve())
     if args.with_media:
         english_media(output, release)
     inventory = {}
