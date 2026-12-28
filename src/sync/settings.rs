@@ -60,7 +60,7 @@ pub fn configure(db: &mut Connection, id: Option<&str>, req: &Value) -> Result<(
             set_library_file(&mut cfg);
         }
         remote::validate(&cfg, id.unwrap_or(LIBRARY_KEY))?;
-        let secret = super::protect(cfg.password.as_bytes(), true)?;
+        let secret = super::protect(&tx, id, &cfg, None)?;
         if let Some(id) = id {
             tx.execute("DELETE FROM detached_copies WHERE space_id=?", [id])?;
             ensure!(
@@ -133,10 +133,10 @@ pub fn load(db: &Connection, target: Option<&str>) -> Result<(RemoteConfig, Opti
         })
         .optional()?
         .context("请先配置同步存储")?;
-    cfg.password = String::from_utf8(super::protect(&secret, false)?)?;
     if target.is_none() {
         set_library_file(&mut cfg);
     }
+    cfg.password = String::from_utf8(super::protect(db, target, &cfg, Some(&secret))?)?;
     Ok((cfg, last))
 }
 
