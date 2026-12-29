@@ -11,6 +11,8 @@ test('protocol 1 works without navigation, and malformed navigation counters are
   const state = {ok:true,revision:20,spaces:[],nodes:[],sync:[],snapshots:[],defaultSync:{
     kind:'local',username:'',endpoint:'',bucket:'',region:'',lastSync:null,error:null,dirty:false}}
   assert(isWebState(state))
+  assert(isWebState({...state,daemonVersion:'0.9.0'}))
+  assert(!isWebState({...state,daemonVersion:9}))
   assert(isWebState({...state,...version,navigationVersion:1}))
   assert(!isWebState({...state,navigationRevision:-1}))
   assert(!isWebState({...state,navigationVersion:'1'}))

@@ -5,6 +5,7 @@ import { Tool } from './common'
 import { spaceIcon, type Page } from './library'
 import { useWorkspace } from './workspace'
 import { SpaceMark } from './Spaces'
+import { LanguageSelect, syncIssueCount } from './Settings'
 
 interface NavItemProps {
   page: Page
@@ -34,8 +35,8 @@ export function Logo({ dark }: { dark: boolean }) {
 }
 
 export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
-  const { data, index, visit, edit, connectionError,run,busy } = useWorkspace()
-  const errors = data.sync.filter(c => c.error || c.conflict).length + (data.defaultSync.error ? 1 : 0)
+  const { data, index, visit, edit, connectionError } = useWorkspace()
+  const errors = syncIssueCount(data)
   return (
     <>
       <Button aria-label={t("收起侧栏")} id="shade" data-act="close-nav" onClick={close} />
@@ -64,15 +65,7 @@ export function Sidebar({ dark, close }: { dark: boolean; close: () => void }) {
           <NavItem page="trash" label={t("回收站")} glyph="trash" count={index.trash.length || undefined} />
           <NavItem page="history" label={t("历史快照")} glyph="history" />
           <NavItem page="sync" label={t("同步设置")} glyph="sync" count={errors || undefined} />
-          {data.locale && <select id="language" aria-label={t("界面语言")} value={data.locale} disabled={busy||!!connectionError}
-            onChange={e=>{ const locale=e.target.value
-              if(locale==='zh-CN'||locale==='zh-TW'||locale==='en')
-                void run({action:'preferences',locale},locale==='en'?'Language updated':locale==='zh-TW'?'語言已更新':'语言已更新')
-            }}>
-            <option value="zh-CN">简体中文</option>
-            <option value="zh-TW">繁體中文</option>
-            <option value="en">English</option>
-          </select>}
+          <LanguageSelect id="language"/>
           <div className="connection">
             <span className={connectionError ? 'dot off' : 'dot'} />
             {connectionError ? t("本地服务已断开") : data.syncPaused ? t("远端同步已暂停") : t("本地服务已连接")}
