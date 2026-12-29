@@ -2,20 +2,9 @@
 <#
 .SYNOPSIS
 Registers the Yopo native messaging host for one browser and the current user.
-.EXAMPLE
-.\scripts\register-host.ps1 -Browser Chrome -Store
-.EXAMPLE
-.\scripts\register-host.ps1 -Browser Edge -Store -Unregister
-.EXAMPLE
-.\scripts\register-host.ps1 -Browser Chrome -ExtensionId abcdefghijklmnopabcdefghijklmnop -WhatIf
-.EXAMPLE
-.\scripts\register-host.ps1 -Browser Edge -ExtensionId abcdefghijklmnopabcdefghijklmnop -Unregister
-.EXAMPLE
-.\scripts\register-host.ps1 -Browser Firefox -WhatIf
 .NOTES
-Use -Store for the published browser ID. An existing script-owned Chromium
-development registration for this executable can coexist with the store ID.
-Unregister removes only the specified ID. Firefox uses the fixed Gecko ID.
+The desktop installer handles browser registration automatically.
+See https://yopo.milly.me/#install for installation and yopo doctor for diagnostics.
 #>
 [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'Register')]
 param(

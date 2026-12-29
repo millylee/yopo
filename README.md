@@ -19,11 +19,10 @@
   <a href="https://yopo.milly.me/#manual">手动下载</a> ·
   <a href="#快速上手">快速上手</a> ·
   <a href="#产品界面">产品界面</a> ·
-  <a href="#工作原理">工作原理</a> ·
-  <a href="https://github.com/millylee/yopo/releases">历史版本</a>
+  <a href="#工作原理">工作原理</a>
 </p>
 
-![Yopo 本机导航页。工作空间显示项目协作、团队知识库和开发工具，公共空间中的日历、邮箱和随手记始终可见。](docs/images/library.png)
+[![Yopo 混合导航。常用区展示音乐节海报、项目看板和旅行手记，下方按目录显示带图标和简介的书签。](docs/images/navigation.png)](docs/images/navigation.png)
 
 ## 设计理念
 
@@ -39,7 +38,7 @@
 
 ### 一键安装桌面预览版
 
-用平时打开浏览器的账号运行与你的系统对应的一行命令。脚本会校验发布清单签名和安装包，安装本机程序，注册 Chrome、Edge 和 Firefox 的商店扩展 ID，然后打开[本机导航页](http://127.0.0.1:17321/)。浏览器扩展需要单独安装。
+用平时运行浏览器的系统账号执行下面的一条命令。脚本会验证签名清单和安装包，为 Chrome、Edge 和 Firefox 配置本机连接，然后打开[书签导航页](http://127.0.0.1:17321/)。只用导航页无需安装扩展。
 
 **Windows x64**　打开 PowerShell，先[查看安装脚本](https://yopo.milly.me/install.ps1)。Windows 程序尚未签名。
 
@@ -53,36 +52,28 @@ irm https://yopo.milly.me/install.ps1 | iex
 curl -fsSL https://yopo.milly.me/install.sh | sh
 ```
 
-也可以[手动下载安装包](https://yopo.milly.me/#manual)。已在使用 Yopo 的用户请先完成同步、导出迁移备份，再查看[升级说明](docs/operations.md#从旧版升级)。遇到旧版注册冲突时，请先检查原安装位置。
-
-<details>
-<summary>Windows x64 正式版 0.9.0 与旧版安装说明</summary>
-
-下载 [0.9.0 配套程序 ZIP](https://yopo.milly.me/downloads/Yopo-0.9.0-Windows-x64-Store.zip)，解压到固定目录，双击 `yopo.exe`。要连接浏览器，请按[旧版安装指南](https://yopo.milly.me/#legacy)手动注册。此版本仍从左侧栏进入「同步设置」。
-
-</details>
+也可以[手动下载安装包](https://yopo.milly.me/#manual)。已在使用 Yopo 时，请先完成同步并导出备份，再按[升级与卸载说明](docs/operations.md#升级与卸载)操作。
 
 ### 先试用导航页
 
 试着在「工作」和「家庭」各添加一个网址，再把常用的日历放进「公共空间」，看看两边分别显示哪些书签。
 
-单独使用导航页无需安装扩展，也不会读取浏览器原有的书签。在这里点选空间只改变页面显示的内容。
+在导航页点选空间只改变页面显示的内容。你可以在书签卡片的「⋯」里填写描述、设置封面或勾选「加入常用」。[查看导航使用指南](docs/navigation.md)
 
-新版[书签导航](docs/navigation.md)支持自定义卡片、常用排序和网页封面。在右上角打开「设置」，可以配置 WebDAV 或 S3、管理空间、切换语言和外观。
+点右上角的齿轮打开「设置」，即可进入 WebDAV 或 S3 同步设置、管理空间、切换语言和外观。底部显示本机服务连接状态。
+
+[![深色导航页上的设置面板，包含同步设置、空间管理、界面语言、外观和本地服务状态。](docs/images/settings.png)](docs/images/settings.png)
 
 ### 让浏览器书签栏跟着切换
 
 1. **先备份。** 从浏览器的书签管理器导出一份 HTML 备份，再在书签栏新建一个测试文件夹，放入两个网址。
-2. **连接扩展。** 从 [Chrome 应用商店安装 Yopo](https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk)。Edge 和 Firefox 扩展仍在审核中。各浏览器共用同一个本机程序。
+2. **安装扩展。** 前往 [Chrome 应用商店](https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk) 安装 Yopo。Edge 和 Firefox 扩展仍在审核中，公开后可在[官网](https://yopo.milly.me/#setup)获取。
 3. **选择书签。** 点击扩展栏里的小章鱼，选择「连接服务并预览」。把初始空间设为「工作」，只勾选测试文件夹，再点「备份并启用」。
 4. **切换空间。** 在扩展里切到「家庭」，测试文件夹会收进浏览器的 Yopo 目录。切回「工作」，文件夹和里面的两个网址就会按原来的顺序回来。
 
-> [!NOTE]
-> 如果已有旧扩展，请先暂停它，避免两份扩展同时管理同一批书签。开发者可按[手动加载说明](docs/operations.md#开发者加载)试用解压版。商店版的注册信息不适用于开发者加载的扩展，`Yopo-Setup` 仅供内测。
-
 ### 管理一键安装的程序
 
-打开新终端即可使用以下命令。在 macOS 和 Linux 上找不到 `yopo` 时，可用 `~/.local/bin/yopo` 代替。详见[桌面程序管理与手动安装说明](https://yopo.milly.me/#setup)。
+打开新终端即可使用以下命令。在 macOS 和 Linux 上找不到 `yopo` 时，可用 `~/.local/bin/yopo` 代替。详见[本机服务管理](docs/operations.md#管理本机服务)。
 
 | 命令 | 用途 |
 | --- | --- |

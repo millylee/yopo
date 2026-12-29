@@ -1,33 +1,34 @@
-Yopo {version} | Windows x64 | Store companion
+Yopo {version} | Windows x64
 
-This unsigned, portable download connects to the browser store extensions.
-Install Yopo from the store for your browser. Back up your native bookmarks
-before enabling any integration. To migrate from another extension ID, finish
-syncing and export a migration backup, then pause and disable the old copy.
-Do not let two extensions manage the same browser profile simultaneously.
+解压 ZIP，查看 install.ps1 后，用日常浏览器所在的账号在解压目录打开
+64 位 PowerShell，运行下面的命令。
 
-For managed installation and updates, read https://yopo.milly.me/#setup.
-The online installer verifies a signed manifest, downloads a matching package,
-and registers Chrome, Edge and Firefox for your user. The commands below are
-only for a manual installation. Extract the ZIP to a permanent folder, open
-PowerShell next to yopo.exe and review the scripts before running them.
+  .\install.ps1
 
-  .\scripts\register-host.ps1 -Browser Chrome -Store
-  .\scripts\register-host.ps1 -Browser Edge -Store
-  .\scripts\register-host.ps1 -Browser Firefox -Store
+脚本联网验证官网清单签名，下载并校验清单指定的安装包，自动为当前用户
+注册 Chrome、Edge 和 Firefox 的本机通信程序。Windows 程序尚未签名。
+浏览器扩展需另行安装。接入前请导出书签备份，避免两个扩展同时管理同一批书签。
 
-Start yopo.exe. Check the connection in the extension and preview your
-folders. If an earlier registration conflicts, stop and see the migration
-guide. When upgrading, keep the same path and stop the previous app first.
-To disconnect, pause that extension and add -Unregister to its command above.
-Unregistering preserves the local database and browser bookmarks.
+首次安装会打开导航页。右上角「设置」可以管理空间、配置 WebDAV 或 S3。
+只想体验导航页也可直接运行包内的 yopo.exe。安装后在新的 PowerShell 窗口使用
+以下命令。
 
-商店版请按上方命令注册对应的浏览器。先导出书签，完成同步并暂停旧扩展，
-不要让新旧扩展同时管理同一份书签。升级前停止旧服务，保留原程序路径。
+  yopo open       打开导航页
+  yopo doctor     检查本机注册、服务与环境
+  yopo update     校验并安装更新
+  yopo uninstall  卸载程序，保留本机数据与浏览器扩展
 
-商店版請依上方指令註冊對應的瀏覽器。先匯出書籤，完成同步並暫停舊版，
-避免兩個擴充功能同時管理相同的書籤。升級前停止舊服務，保留原程式路徑。
+解壓縮後先檢視 install.ps1，再以日常使用的帳戶在解壓縮目錄開啟 64 位元
+PowerShell，執行 .\install.ps1。安裝程式會連線驗證清單簽章、下載並核對
+安裝套件，自動註冊 Chrome、Edge 和 Firefox 的本機通訊程式。Windows 程式
+尚未簽章。瀏覽器擴充功能需另行安裝，連線前請先備份書籤。
 
-https://yopo.milly.me/#setup
+Extract the ZIP, review install.ps1 and run .\install.ps1 in 64-bit PowerShell
+from the extracted folder using your usual Windows account. The script verifies
+the online manifest signature, downloads and checks the listed package, then
+registers the native host for Chrome, Edge and Firefox. The Windows executable
+is unsigned. Install the extension separately and back up your bookmarks before
+connecting it. To try the dashboard alone, open yopo.exe.
+
+https://yopo.milly.me/#install
 https://github.com/millylee/yopo/blob/main/docs/operations.md
-https://github.com/millylee/yopo/issues

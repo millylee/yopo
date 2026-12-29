@@ -1,16 +1,16 @@
-# 浏览器商店发布待办
+# 浏览器商店发布指南
 
-## 0.9.0 首次提审记录
+## 商店入口与发布状态
 
-2026-12-27 已通过三家开发者后台提交公开审核。上架状态以后台为准。请在已有条目更新版本，保留对应的浏览器 ID 和 [Native Messaging 注册](operations.md#从浏览器商店安装)。
+2026-12-29 核对。只有面向普通用户开放的商店页才放入官网和安装指南。安装脚本自动完成浏览器连接配置。维护者更新扩展时请沿用已提交的条目。
 
-| 渠道 | 标识与首次提交 | 核对入口 |
+| 渠道 | 公开状态 | 维护者核对入口 |
 | --- | --- | --- |
-| Chrome | `amgcoppimcnphahjpmimgonlleiflgdk`，审核通过后自动发布 | [Chrome 开发者后台](https://chrome.google.com/webstore/devconsole) |
-| Edge | CRX ID `boekofglnhkncggdoiockcnokmbdfeci`，Store ID `0RDCKF782XVD`，Product ID `f4c2b25b-4861-4acf-b174-d8280a92266d` | [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) |
-| Firefox | Gecko ID `yopo@local.yopo.app`，桌面版，版本记录 `6934210`，文件 `5478213`，已附审核源码 | [AMO 版本管理](https://addons.mozilla.org/en-US/developers/addon/yopo-bookmark-spaces/versions/6934210) |
+| Chrome | [已上架，前往 Chrome 应用商店](https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk) | [Chrome 开发者后台](https://chrome.google.com/webstore/devconsole) |
+| Edge | 审核中，尚未生成公开链接 | [Partner Center](https://partner.microsoft.com/en-us/dashboard/microsoftedge/f4c2b25b-4861-4acf-b174-d8280a92266d/packages/dashboard) |
+| Firefox | 等待审核，发布者可见的预览页尚未公开 | [AMO 版本管理](https://addons.mozilla.org/en-US/developers/addon/yopo-bookmark-spaces/versions) |
 
-[官网](https://yopo.milly.me/)由 [pages 分支](https://github.com/millylee/yopo/tree/pages)发布。0.9.0 商店配套 ZIP 已交付审核，校验值见[下载清单](https://yopo.milly.me/downloads/SHA256SUMS.txt)。后续更新配套程序时另发新版本，保留已提交的下载及其校验值。Windows 内测安装器仍使用独立身份。
+[官网](https://yopo.milly.me/)由 [pages 分支](https://github.com/millylee/yopo/tree/pages)发布。[安装清单](https://yopo.milly.me/install/manifest-v1.txt)指向已核验的五个桌面安装包。变更下载内容前请按[发布流程](../scripts/ci/README.md#发布一键安装清单)核验签名和文件。
 
 ## 后续版本
 
@@ -33,7 +33,7 @@ git push origin refs/tags/v0.9.1
 | 推送 `v0.9.1` 等正式标签 | 发布 GitHub Release，生成更新说明、校验附件，分别提交 Chrome、Edge 和 Firefox |
 | 指定正式标签并手动选择 `retry_store` | 从该版本已公开的原始附件只重试选定商店，不重建、不改 Release |
 
-发布标签受 `Yopo release tags` 规则限制，只有仓库管理员可创建、修改和删除。保留已发布的标签，修复问题应发新版本。自动发布只接受主线历史中的受保护标签。三个数字均为 0 到 65535 的十进制整数，不补零，版本须晚于 0.9.0 及最新正式版。构建机在临时检出中将数字版本写入扩展、网页、Cargo.toml 和 Cargo.lock。预发布后缀保留在 GitHub 标签和发行记录中，例如 `v0.9.1-beta.1` 内部版本为 `0.9.1`。预发布包请在独立测试环境使用。
+发布标签受 `Yopo release tags` 规则限制，只有仓库管理员可创建、修改和删除。保留已发布的标签，修复问题应发新版本。自动发布只接受主线历史中的受保护标签。三个数字均为 0 到 65535 的十进制整数，不补零，版本号必须递增，且符合[版本校验规则](../scripts/ci/release_version.py)。构建机在临时检出中将数字版本写入扩展、网页、Cargo.toml 和 Cargo.lock。预发布后缀保留在 GitHub 标签和发行记录中，例如 `v0.9.1-beta.1` 内部版本为 `0.9.1`。预发布包请在独立测试环境使用。
 
 ```powershell
 # 安全演练。只构建，不发布
@@ -59,12 +59,10 @@ Google 默认走 OIDC 短期令牌，无需下载私钥。身份条件限定仓�
 
 ### 归档和故障恢复
 
-- 新版本的受保护标签会同时构建 Linux 和 macOS 的 x64、ARM64 四个桌面包。发布任务只接受同一次运行、同一提交和同一标签下的归档，校验后将它们纳入 Release 和统一的 `SHA256SUMS`。0.9.0 的历史附件保持原样。
-- 正式下载固定使用 [Yopo-Windows-x64-Store.zip](https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip) 和 [SHA256SUMS](https://github.com/millylee/yopo/releases/latest/download/SHA256SUMS)，每个历史版保留在 [Releases](https://github.com/millylee/yopo/releases)。审核说明使用对应标签的下载地址。
+- 受保护标签同时构建 Windows x64、Linux 和 macOS 的 x64 与 ARM64 安装包。发布任务只接受同一工作流运行、同一提交和同一标签的归档，校验后纳入 Release 和统一的 `SHA256SUMS`。审核说明使用对应标签的下载地址，用户从[官网](https://yopo.milly.me/#install)获取安装程序。
 - 创建 Release 前核对提交和标签。在草稿中上传全部附件，检查 GitHub 返回的 SHA-256 后公开。已有版本只读验证，不覆盖。若遇到未完成草稿，先核对原构建附件与校验值，补全前不要推送同名标签或覆盖已发布的附件。
 - 提审只使用最新正式版。三个商店相互独立。缺少密钥或一个渠道失败不会删除 Release 或中断另外两家。可在 Actions 或 GitHub 提交状态中查看 `yopo/<tag>/<channel>`。成功表示商店已受理，公开时间由审核决定。
 - 已成功的任务再次运行会跳过。Edge 如已拿到发布任务号，重跑只查询该任务。若在最终提审时断网且状态未知，流程会阻止再次发送。请先从对应开发者后台核对版本，保留回执。如确认商店没有收到提交，再由维护者对该提交的同名状态记录为失败，之后才单独重试。不得通过移动标签重发。
-- 0.9.0 是用历史构建补建的 [Release](https://github.com/millylee/yopo/releases/tag/v0.9.0)，三家商店已有单独提审记录。后续工作流会拒绝提审 0.9.0。
 
 ## 首发与后续更新
 

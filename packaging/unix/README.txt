@@ -12,6 +12,7 @@ https://yopo.milly.me/install.sh，再运行下面一行。
 如果已手动下载并校验 tar.gz，解压后进入目录运行 ./install.sh，再运行
 ~/.local/bin/yopo open。两种方式都会为当前用户注册 Chrome、Edge 和 Firefox
 稳定版的本机通信程序。浏览器扩展需另行安装，只用导航页无需扩展。
+在导航页右上角打开「设置」，可以管理空间、调整外观、配置 WebDAV 或 S3。
 连接扩展前请导出浏览器书签备份，避免两个扩展同时管理同一批书签。
 
 macOS   可在访达中打开 ~/Applications/Yopo.app。此包仅有临时签名，
@@ -37,12 +38,9 @@ export PATH="$HOME/.local/bin:$PATH"。安装器不会改动 shell 配置。
   yopo update     下载校验后更新
   yopo uninstall  卸载当前用户的程序和未被修改的注册文件
 
-升级前请完成同步，导出备份并退出已连接的浏览器。旧版没有 update 时，
-先用原程序执行 stop，再重新运行安装命令。也可用新包内的 ./install.sh
-升级、用 ./uninstall.sh 卸载。请保持原有 HOME、XDG 及浏览器目录配置。
-发现同名文件冲突或无法确定运行中程序的归属时，先检查原来的安装位置。
-开发者可运行 ./install.sh --chrome-id ID --edge-id ID。首次省略时采用商店 ID，
-升级时沿用已注册的 ID。Firefox 使用固定 ID。
+更新前请完成同步，导出备份并退出已连接的浏览器。更新和卸载时请保持原有
+HOME、XDG 及浏览器目录配置。发现同名文件冲突或无法确定运行中程序的归属时，
+先运行 yopo doctor 检查本机注册和服务状态，再核对安装位置。
 
 卸载保留本机书签、设置、备份及系统凭据。请在浏览器内单独移除扩展。
 默认数据目录如下。

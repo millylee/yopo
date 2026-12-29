@@ -1,37 +1,41 @@
 # 从源码运行 Yopo
 
-本页从仓库根目录运行命令。Windows x64 使用 PowerShell，macOS 和 Linux 使用下方的终端命令。只想使用已发布的程序时，可直接看[安装与接入](operations.md#从浏览器商店安装)。
+以下命令在仓库根目录执行。日常使用请按[安装与接入](operations.md#安装本机程序)操作。一键安装会自动注册浏览器的本机通信程序，商店扩展需另行安装。管理安装、升级和卸载见[使用指南](operations.md#管理本机服务)。
 
 ## 本机服务
 
-准备 Rust stable、MSVC C++ 构建工具和 Windows SDK。仓库已包含编译好的导航页资源，单独构建本机服务可以跳过 Node.js。
+仓库包含已构建的导航页资源，单独编译 Rust 服务可以跳过 Node.js。**开发页会直接写入所连接的书签库。** 请在新终端中用独立数据目录和空闲端口试跑，勿连接日常使用的同步目录。
+
+### Windows
+
+准备 Rust stable、MSVC C++ 构建工具和 Windows SDK。在 PowerShell 中执行以下命令。
 
 ```powershell
 cargo build --release --locked
+$env:YOPO_DATA_DIR = Join-Path $env:TEMP ("yopo-dev-" + [guid]::NewGuid().ToString("N"))
+$env:YOPO_PORT = '0'
 .\target\release\yopo.exe open
+.\target\release\yopo.exe status
 ```
 
-`open` 启动或复用本机服务并打开导航页。使用 `serve` 在前台运行，`status` 查看地址，`stop` 退出。默认地址为 `http://127.0.0.1:17321/`。
+试用结束后在同一终端运行 `.\target\release\yopo.exe stop`。若编译目录里的程序正在使用，可通过 Cargo 的 `--target-dir` 指定单独的构建目录，后续命令也要指向该目录中的程序。
 
-**开发页写入的是它所连接的书签库。** 若本机已有日常使用的 Yopo，请先按 [Web 开发说明](../apps/web/README.md#使用独立数据开发)设置独立的数据目录和端口，使用测试配置文件。避免覆盖正在运行的 `yopo.exe`，编译时可以另指定 `--target-dir`。
+### macOS 与 Linux
 
-## macOS 与 Linux
-
-使用 Rust stable 和系统编译工具。macOS 需要 Xcode 命令行工具。Ubuntu 24.04 的构建依赖包括 `build-essential pkg-config libssl-dev libdbus-1-dev`。仓库已包含编译好的导航页资源。请在一个新的终端会话中用临时目录试跑。
+使用 Rust stable 和系统编译工具。macOS 需要 Xcode 命令行工具。Ubuntu 24.04 的构建依赖包括 `build-essential pkg-config libssl-dev libdbus-1-dev`。指定的数据目录须归当前用户所有，权限为 700。
 
 ```sh
-cargo build --locked --release
+cargo build --release --locked
 export YOPO_DATA_DIR="$(mktemp -d)" YOPO_PORT=0
 ./target/release/yopo open
 ./target/release/yopo status
-./target/release/yopo stop
 ```
 
-端口 0 表示让系统挑选空闲端口，`open` 输出实际地址并启动桌面浏览器。无桌面环境可改用 `serve`。显式指定的数据目录须由当前用户持有且权限为 700。浏览器扩展会连接其注册的本机程序，试跑时请勿连接日常浏览器配置。
+试用结束后在同一终端执行 `./target/release/yopo stop`。手动测试同步凭据时请使用隔离的系统登录会话，避免写入日常使用的钥匙串或 Secret Service。
 
-运行时与安装测试分别使用 `YOPO_TEST_BIN="$PWD/target/release/yopo" python3 tests/unix_runtime.py` 和 `python3 tests/unix_install.py`。若手动测试 WebDAV 或 S3，先准备隔离的系统登录会话。换设备、系统账号或移动数据目录后，需要重新输入同步凭据。
+### 查看运行状态
 
-在干净检出中用 Python 3.11+ 运行 `python3 scripts/ci/artifacts.py --unix`，安装包和校验文件位于新建的 `dist/ci`。macOS 在本机生成临时签名的应用包，Linux 打包当前架构的程序和桌面图标。见[安装说明](../packaging/unix/README.txt)。
+`YOPO_PORT=0` 让系统分配空闲端口。`open` 启动或复用服务，输出实际地址并打开浏览器。没有桌面环境可改用 `serve` 在前台运行。导航页右上角的「设置」显示连接状态和服务版本，无需托盘。开发时可用 `status` 查看服务，用 `doctor` 检查当前程序和浏览器的注册关系。源码构建不包含一键安装记录。
 
 ## 前端工作区
 
@@ -46,26 +50,22 @@ export YOPO_DATA_DIR="$(mktemp -d)" YOPO_PORT=0
 | `pnpm build` | 构建导航页和 Chromium MV3 扩展 |
 | `pnpm build:all` | 构建导航页、四种扩展目标并校验输出 |
 
-修改导航页后先执行 `pnpm build:web`，再编译 Rust 并重新启动新程序。正在运行的服务会继续使用原来嵌入的资源。
+用 Vite 调试时，按[使用独立数据开发](../apps/web/README.md#使用独立数据开发)为服务和代理指定同一端口。修改导航页后先执行 `pnpm build:web`，再编译 Rust 并重新启动新程序。正在运行的服务会继续使用原来嵌入的资源。
 
 [导航页](../apps/web/README.md)使用 React、TypeScript 和 Vite，[扩展](../apps/extension/README.md)使用 WXT 和 React。两者共用 `packages/ui`、`packages/sdk` 和 `packages/protocol`。原生书签切换与恢复逻辑在 `packages/bookmark-core`。详见[工作区边界](architecture.md#pnpm-工作区边界)。
 
 ## 加载浏览器扩展
 
-1. 执行 `pnpm build:all`，在浏览器中新建测试配置文件。
-2. 在 Chrome 或 Edge 的扩展管理页开启开发者模式，加载已解压的 `apps/extension`，复制扩展 ID。已有开发版继续使用同一目录，路径变化可能导致扩展 ID 和本地存储变化。
-3. 在仓库根目录按浏览器注册。下面以 Chrome 为例，Edge 使用 `-Browser Edge`。加 `-WhatIf` 可预览操作，使用自定义构建路径时传入 `-Executable` 和程序绝对路径。
+执行 `pnpm build:all`，在独立的浏览器配置文件中查看扩展界面。
 
-```powershell
-$chromeId = Read-Host '当前加载的 Chrome 扩展 ID'
-.\scripts\register-host.ps1 -Browser Chrome -ExtensionId $chromeId
-```
+- **Chrome 或 Edge**　在扩展管理页打开开发者模式，加载已解压的 `apps/extension` 目录。修改源码并重新构建后，从同一目录重新加载，以便复用测试数据。
+- **Firefox**　在 `about:debugging#/runtime/this-firefox` 选择「临时载入附加组件」，打开 `apps/extension/.output/firefox-mv3/manifest.json`。临时扩展会在 Firefox 退出时卸载。
 
-Firefox 使用 `.\scripts\register-host.ps1 -Browser Firefox` 注册，在 `about:debugging#/runtime/this-firefox` 临时载入 `apps/extension/.output/firefox-mv3/manifest.json`。兼容性测试可改用 MV2，两个版本共用同一 ID。临时扩展会随 Firefox 退出而卸载。
-
-注册后按[接入步骤](operations.md#开发者加载)预览测试目录并验证切换。商店版与开发版之间的迁移请看[恢复与迁移](operations.md#恢复与迁移)。
+一键安装为商店扩展配置本机通信。单独加载开发构建不会自动连接刚编译的测试服务，浏览器中的扩展仍可能访问当前系统账号已注册的程序。**要联调原生书签，请用下方的隔离测试。** 这些测试使用临时浏览器配置和测试程序，不需要更改系统注册。
 
 ## 本地检查
+
+准备 Node.js 24、pnpm 10.11.1、Rust stable 和 uv，先按[前端工作区](#前端工作区)安装依赖。以下检查使用 debug 构建。
 
 ```powershell
 cargo build --locked
@@ -75,13 +75,27 @@ pnpm typecheck
 pnpm test
 pnpm check:web
 pnpm test:daemon
-uv run tests/web_smoke.py
 ```
 
-服务集成测试默认使用 debug 构建。完成扩展构建后，可运行 `uv run apps/extension/tests/chromium_smoke.py`，通过 `YOPO_TEST_CHROMIUM` 指定测试浏览器。测试使用独立配置文件和临时数据库。其他目标与跨浏览器测试见[扩展说明](../apps/extension/README.md)。
+完成扩展构建后，安装测试用的 Chromium，再运行导航页和扩展联调。
+
+```powershell
+uv run --with playwright python -m playwright install chromium
+uv run tests/web_smoke.py
+uv run apps/extension/tests/chromium_smoke.py
+```
+
+可通过 `YOPO_EXE` 为 Node.js 测试指定本机程序，通过 `YOPO_TEST_BIN` 和 `YOPO_TEST_CHROMIUM` 为 Python 测试指定程序及浏览器。导航页测试会关闭托盘并检查设置入口和配置保留。其他目标见[导航页验证](navigation.md#从源码验证)及[扩展测试](../apps/extension/README.md#测试)。
+
+macOS 或 Linux 上另可运行以下检查，第一条使用前面编译的 release 程序。
+
+```sh
+YOPO_TEST_BIN="$PWD/target/release/yopo" uv run --no-project python tests/unix_runtime.py
+uv run --no-project python tests/unix_install.py
+```
 
 ## 打包与发布
 
-- `.\scripts\package.ps1` 构建便携包，验证内嵌导航页和五档图标。编译时如需避开运行中的程序，请传入独立的 `-TargetDir`。
-- `.\scripts\package-preview.ps1` 使用 Inno Setup 6 生成[内测安装包](operations.md#内测安装包)，可通过 `-Compiler` 指定 `ISCC.exe`。内测 ID 只写入独立副本，商店版使用各渠道的正式 ID。
-- [构建与验收](../scripts/ci/README.md) · [版本发布](store-release.md) · [桌面签名](signing.md) · [英文商店素材](../scripts/marketing/README.md) · [品牌资源](../assets/brand/README.md)
+- Windows 在 PowerShell 运行 `.\scripts\package.ps1` 构建便携包，校验内嵌导航页和五档图标。可用 `-TargetDir` 指定独立构建目录。
+- macOS 和 Linux 在干净的检出中用 Python 3.11+ 执行 `uv run --no-project python scripts/ci/artifacts.py --unix`。打包使用当前架构的 release 构建，归档、报告和校验文件位于新建的 `dist/ci`。
+- [构建与验收](../scripts/ci/README.md) · [一键安装清单](../scripts/ci/README.md#发布一键安装清单) · [版本发布](store-release.md) · [桌面签名](signing.md) · [英文商店素材](../scripts/marketing/README.md) · [品牌资源](../assets/brand/README.md)

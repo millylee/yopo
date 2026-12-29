@@ -1,42 +1,23 @@
-# Yopo 书签空间扩展 0.9.0
+# Yopo 书签空间扩展
 
-**首次试用**请先阅读[安装和运行说明](../../docs/operations.md)。**已接入用户**请使用[原路径升级](../../docs/operations.md#从旧版升级)，保留扩展 ID、固定项、待提交操作和目录映射。0.4.2 服务仍可处理基础切换，完整功能请使用匹配的 0.9.0 服务。首次接入的「检测连接」不唤醒 Daemon。
+扩展让浏览器书签栏随空间切换。Chrome 134+、Edge 134+ 和 Firefox 桌面版 140+ 可共用同一份本机书签库，各个浏览器配置文件独立选择当前空间。
+
+## 安装与接入
+
+1. 使用日常浏览器所在的系统账号[一键安装本机程序](../../docs/operations.md#安装本机程序)。安装脚本自动为三款浏览器注册本机通信程序。
+2. 从 [Chrome 应用商店](https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk)安装 Yopo。Edge 和 Firefox 仍在审核中，发布进度见[官网](https://yopo.milly.me/#setup)。接入前请导出浏览器书签 HTML 备份，同一套书签只交给一份扩展管理。
+3. 点击工具栏里的小章鱼，选择「检测连接」核对本机程序版本，再点「连接服务并预览」。若检测失败，运行 `yopo doctor` [排查本机连接](../../docs/operations.md#管理本机服务)。
+4. 选择初始空间，勾选要随空间切换的顶层网址或文件夹，核对后点「备份并启用」。文件夹会连同全部子项一起导入。未选项留在原位。另一个浏览器只想接收已有收藏时，可以不勾选任何条目。
+5. 切换到另一个空间，再切回来，检查书签和文件夹顺序。要添加另一套来源，点「接入新增书签」。详见[接入原生书签](../../docs/operations.md#接入原生书签)。
+
+Chrome 的本机与账户书签会在预览中分别标记。浏览器自己的同步可能将书签移动传到其他设备，即使该空间在 Yopo 中设为「仅本地」。建议只在一个配置文件中接管同一套账户书签。使用 Firefox 时请先核对 Firefox Sync，分隔符和包含分隔符的文件夹保留在原位。
+
+## 常用入口
 
 - 按 Alt+Shift+Y 打开弹窗，使用快捷收藏时通过 `activeTab` 读取当前网页。没有长期读取全部网页的权限。
-- 设置页可切换语言和预览离线导航。新标签页默认关闭，按[启用说明](../../docs/operations.md#离线导航与新标签页)操作。已绑定的原生条目用于离线显示，未共享的旧固定项、归档空间和不可见账户的记录不显示。
-- 「恢复与迁移」支持预览、按原路径增补缺失节点和同配置文件跨 ID 交接。两种操作均需要用户核对。请勿将完整备份发送给他人。
-
-WXT + TypeScript + React。书签操作由 `@yopo/bookmark-core` 处理，通过 `@yopo/sdk` 调用本机服务。弹窗和 Web 使用 `@yopo/ui` 及 `@yopo/protocol`。在仓库根目录使用 Node.js 24 和 pnpm 10 执行 `pnpm install --frozen-lockfile`、`pnpm build:all`。只需要 Chrome 时可执行 `pnpm build:extension`。
-
-| 目标 | 构建目录（相对本目录） | 运行范围 |
-| --- | --- | --- |
-| Chrome / Edge MV3 | `.output/chrome-mv3` | 134+，构建后复制到本目录供旧版同路径加载 |
-| Firefox MV3 | `.output/firefox-mv3` | 桌面版 140+，推荐 Firefox 目标 |
-| Firefox MV2 | `.output/firefox-mv2` | 桌面版 140+，使用相同 Gecko ID |
-| Chromium MV2 | `.output/chrome-mv2` | 仅仍支持 MV2 且有 Chromium 134+ 书签 API 的兼容内核 |
-
-在各浏览器确认待提交批次清零，导出备份并「暂停」。停止原服务、备份数据，原地更新扩展和程序。Chrome 和 Edge 在各自扩展管理页点击「重新加载」，先核对原 ID 再「继续」。不要卸载重装或改用其他加载目录，未打包扩展的路径变化可能带来不同的 ID 和本地存储区域。现有 `worker.mjs` 为旧工作线程路径保留兼容入口。新代码在 `src` 中，根目录下的 manifest、background.js、popup.html 等文件由 `pnpm stage:chrome` 生成。不要手动编辑产物。
-
-开发时可运行 `pnpm --filter @yopo/extension dev` 或 `pnpm --filter @yopo/extension dev:firefox`。请使用独立的测试配置文件和测试服务，开发目录的 ID 可能不在已注册的 Host 白名单中。
-
-## Windows 本地试用
-
-1. 完成上述前端构建后，在仓库根目录运行 `cargo build --release --locked`。若使用包含 `yopo.exe` 的分发包，可以跳过构建。
-2. 先用空白测试配置文件试用。在 `chrome://extensions` 或 `edge://extensions` 打开开发者模式，选择“加载已解压的扩展程序”，指向包含本文件和 `manifest.json` 的目录。复制扩展 ID。
-3. 同一 Windows 用户可为 Chrome、Edge 和 Firefox **分别注册、共用同一个程序和后台服务**。在仓库或分发包根目录只运行要使用的浏览器对应的命令。即使 Chrome 和 Edge 加载同一目录，也要按各自页面显示的 ID 分别注册。
-
-```powershell
-.\scripts\register-host.ps1 -Browser Chrome -ExtensionId (Read-Host 'Chrome 扩展 ID')
-.\scripts\register-host.ps1 -Browser Edge -ExtensionId (Read-Host 'Edge 扩展 ID')
-.\scripts\register-host.ps1 -Browser Firefox
-```
-
-注册脚本只为当前用户注册 `app.yopo.native`，使用各浏览器独立的清单与授权 ID。默认选择仓库的 `target\release\yopo.exe` 或包根目录的 `yopo.exe`，加 `-WhatIf` 预览。可用 `-Executable` 显式指定同一个绝对路径。修改位置或扩展 ID 前，使用原来的浏览器、ID 和 `-Unregister` 注销，注销时不传 `-Executable`。同一浏览器的不同配置文件各自接入并保存当前空间，不复制彼此的绑定。
-
-4. 点击「连接服务并预览」。本机与账户书签在同一份列表显示，按来源标记。仅接入能唯一配对的可写目录。使用账户书签需单独勾选确认，浏览器可能将账户侧移动同步到其他设备。建议同一套账户书签只在一个配置文件接管。
-5. 选择初始空间和要导入的顶层条目，确认「备份并启用」。未选项固定，跨来源疑似副本留在原位，不自动删除。已绑定一个来源时通过「接入新增书签」追加，沿用当前空间和原映射。切换后两套目录分别保存自己的子树。
-
-Firefox 在 `about:debugging#/runtime/this-firefox` 临时加载对应构建的 `manifest.json`。MV3 与 MV2 使用固定 ID `yopo@local.yopo.app`，同一配置只能加载其中一个。未签名版本仅用于测试，关闭 Firefox 前请确认待同步队列为空并导出备份。工具栏和其他书签使用 Places GUID 匹配。分隔符和包含分隔符的文件夹保留在原位。启用前请核对 Firefox Sync。
+- 点「打开导航页」，从右上角「设置」进入「同步设置」或「空间管理」。三种桌面系统都能这样操作，无需系统托盘。
+- 扩展弹窗底部的「设置」管理当前浏览器配置的语言和[离线导航](../../docs/operations.md#离线导航与新标签页)。点击「预览」可在服务停止时浏览已接入的可见书签。
+- 在「恢复与迁移」生成完整备份、补回缺失项或在同一浏览器配置中迁移绑定。先核对差异，再确认写入。详见[恢复与迁移](../../docs/operations.md#恢复与迁移)。
 
 ## 公共空间和批量管理
 
@@ -58,45 +39,70 @@ Firefox 在 `about:debugging#/runtime/this-firefox` 临时加载对应构建的 
 - 原生条目缺失时先暂停核对，明确确认后才移入 Yopo 回收站。单批超过 50 个缺失节点、删除管理目录或无法判定的并发编辑将暂停自动写入。请先核对原生目录和导出备份，尽量恢复到原位置后再尝试同步。
 - 书签支持 HTTP(S)，含用户名或密码的网址也可整目录导入。列表中隐藏网址的登录部分，实际保存、复制、备份和同步会保留完整网址。含不支持网址的原有目录建议留作固定项。管理范围内新增不支持的条目会暂停同步，需要先移出该条目。不要启用其他会同时改写同一书签树的同步工具。
 - 从其他设备收到的明确回收操作会将原生节点移到“本机存档”。恢复相应逻辑条目后会创建新原生节点，存档保留。扩展不调用原生书签删除接口。
-- 首次接管和空间切换前，完整书签栏快照（含固定项）会保存到本机服务的 `native-backups`。这些快照仅用于本机恢复，不会作为空间数据上传。扩展内“导出备份”可下载本机配置、快照与待确认操作的 JSON，包含私人网址，请妥善保管。需要迁移时，请通过「恢复与迁移」单独生成完整备份并妥善保管。
-- 手动退出服务后，扩展保留本地操作并尝试交给 Native Host 收件箱。点击“立即同步”可重新唤醒服务。卸载扩展前请让所有待确认批次完成同步，并导出备份。扩展卸载后，原生目录保留，浏览器内的 ID 映射和本地队列会丢失。
+- 首次接管和空间切换前，完整书签栏快照（含固定项）会保存到本机服务的 `native-backups`。这些快照仅用于本机恢复，不会作为空间数据上传。扩展的「导出备份」可下载本机配置、快照与待确认操作的 JSON，包含私人网址，请妥善保管。
+- 手动退出服务后，扩展保留本地操作并尝试交给本机通信程序的收件箱。点「立即同步」可重新唤醒服务。移除扩展后，原生目录保留，浏览器内的映射和本地队列会丢失。
+
+**升级和卸载**　先完成同步、暂停扩展并生成完整备份。商店扩展由浏览器更新，一键安装的本机程序可用 `yopo update` 更新，或用 `yopo uninstall` 卸载。本机程序卸载后保留数据，扩展需在浏览器中单独移除。详见[升级与卸载](../../docs/operations.md#升级与卸载)。
+
+## 从源码构建
+
+扩展使用 WXT、TypeScript 和 React。`@yopo/bookmark-core` 处理书签操作，`@yopo/sdk` 调用本机服务，弹窗和导航页共用 `@yopo/ui` 和 `@yopo/protocol`。
+
+在仓库根目录用 Node.js 24 和 pnpm 10.11.1 执行 `pnpm install --frozen-lockfile`、`pnpm build:all`。只构建 Chrome 和 Edge 时可用 `pnpm build:extension`。
+
+| 目标 | 构建目录（相对本目录） | 用途 |
+| --- | --- | --- |
+| Chrome / Edge MV3 | `.output/chrome-mv3` | Chrome 和 Edge 共用，构建后也会复制到本目录 |
+| Firefox MV3 | `.output/firefox-mv3` | Firefox 桌面版 |
+| Firefox MV2 | `.output/firefox-mv2` | Firefox 的另一项测试目标 |
+| Chromium MV2 | `.output/chrome-mv2` | 支持 MV2 和所需书签 API 的 Chromium 测试环境 |
+
+业务源码在 `src/`。本目录的 `manifest.json`、`background.js` 和 `popup.html` 等文件由 `pnpm stage:chrome` 生成，请勿手动编辑产物。开发时可运行 `pnpm --filter @yopo/extension dev` 或 `pnpm --filter @yopo/extension dev:firefox`。在独立配置中查看弹窗见[加载浏览器扩展](../../docs/development.md#加载浏览器扩展)。
 
 ## 测试
 
-在仓库根目录执行以下命令。
+在仓库根目录完成 `pnpm build:all`，再执行以下命令。Python 联调通过 uv 使用 Playwright，默认读取 `cargo build --locked` 生成的 debug 程序。
 
 ```powershell
+cargo build --locked
 pnpm typecheck
 pnpm test
 pnpm verify:builds
-uv run apps/extension/tests/scope_change_smoke.py
-uv run apps/extension/tests/unified_smoke.py
+uv run --with playwright python -m playwright install chromium
 ```
 
-测试使用内存书签树和模拟本地服务，覆盖顶层移动前后中断、并发编辑、根目录缺失、收件箱重试、删除确认与跨端更新。
+单元测试使用内存书签树和模拟服务，覆盖移动中断、并发编辑、根目录缺失、收件箱重试、删除确认与跨端更新。
 
-双来源测试在隔离 Chromium 中加载正式弹窗和后台代码，使用模拟的本机/账户目录及 Native Host。它可以验证来源变化时程序执行的请求与移动，但不登录 Google，也不验证 Google 云端的实际传播时序。
-
-另有可选的隔离 Chromium 联调，需要 Python、Playwright 和 Chromium。请先用 `cargo build` 编译调试版。
+### Chromium 联调
 
 ```powershell
-uv run --with playwright python -m playwright install chromium
 uv run apps/extension/tests/chromium_smoke.py
 uv run apps/extension/tests/management_smoke.py
 uv run apps/extension/tests/native_input_smoke.py
 uv run apps/extension/tests/native_burst_smoke.py
 uv run apps/extension/tests/native_review_smoke.py
+uv run apps/extension/tests/scope_change_smoke.py
+uv run apps/extension/tests/unified_smoke.py
+uv run apps/extension/tests/profile_recovery_smoke.py
+uv run apps/extension/tests/profile_migration_smoke.py
+uv run apps/extension/tests/quick_save_smoke.py
+uv run apps/extension/tests/dashboard_smoke.py
+uv run apps/extension/tests/capture_smoke.py
 ```
 
-可用 `YOPO_TEST_BIN` 和 `YOPO_TEST_CHROMIUM` 指定程序路径。测试复制可执行文件到仓库的临时目录，在独立配置文件中实际操作浏览器、扩展和 SQLite，通过标准输入输出交换 Native Messaging 消息帧。测试绕过系统注册表查找并关闭长连接通知，验证接入、原生切换、离线收件箱和恢复。它不会操作日常使用的浏览器配置文件。
+可用 `YOPO_TEST_BIN` 和 `YOPO_TEST_CHROMIUM` 指定测试程序与浏览器路径。测试使用临时配置，不会覆盖日常书签。各项检查的范围如下。
 
-`management_smoke.py` 使用两个临时 Chromium 配置文件和同一套独立测试服务，检查确认前后数据、公共目录层级、单独移动子项和切换结果。
+- `chromium_smoke.py` 使用实际扩展、SQLite 和本机消息帧，验证接入、原生切换、离线收件箱和恢复。它绕过系统注册查找并关闭长连接通知，不能验证商店安装后的自动连接。
+- `management_smoke.py` 使用两个临时浏览器配置和同一套测试服务，核对公共目录层级、单独移动子项和切换结果。原生输入、连续改动和待核对条目分别由 `native_*_smoke.py` 覆盖。
+- `scope_change_smoke.py` 和 `unified_smoke.py` 在隔离浏览器中模拟本机及账户目录和消息进程，不登录 Google，无法验证 Google 云端传播时序。
+- `profile_recovery_smoke.py` 和 `profile_migration_smoke.py` 分别验证缺失项恢复和同一配置中的绑定迁移。
+- 其余三项覆盖快捷收藏、无服务时的离线导航和截图预览。截图测试使用模拟像素和模拟本机响应，实际工具栏授权需在浏览器中另验。
 
-如有旧版纯扩展目录副本，把 `YOPO_OLD_EXTENSION` 指向其中包含 0.1.x manifest 的目录，再运行 `uv run apps/extension/tests/chromium_upgrade.py`。它在临时目录内生成暂停状态及离线记录，原路径更新后对比全部存储键、扩展 ID 和原生书签 ID。
+### Firefox 与跨浏览器联调
 
-Firefox 联调需指定 `YOPO_TEST_FIREFOX` 和 `YOPO_GECKODRIVER`，再运行 `uv run apps/extension/tests/firefox_smoke.py`。两种 Manifest 分别运行在临时配置中，原生通信由测试夹具模拟。另用 `pnpm test:daemon` 验证真实 Firefox 参数及消息帧处理。
+安装 Firefox 和 geckodriver，运行 `uv run apps/extension/tests/firefox_smoke.py`。可用 `YOPO_TEST_FIREFOX` 和 `YOPO_GECKODRIVER` 指定路径。两种 Manifest 分别运行在临时配置中，测试脚本模拟本机通信。另用 `pnpm test:daemon` 验证 Firefox 参数及消息帧处理。
 
-使用 `uv run apps/extension/tests/cross_browser_smoke.py` 验证两个浏览器共用同一个临时 Daemon。Chromium 把目录转入公共空间后，在 Firefox 中编辑其中的书签，检查两端独立切换和重复同步行为。测试用本机回环连接转发实际消息帧，绕过注册表发现。
+使用 `uv run apps/extension/tests/cross_browser_smoke.py` 验证两个浏览器共用同一个临时服务。Chromium 把目录转入公共空间后，在 Firefox 中编辑其中的书签，检查两端独立切换和重复同步行为。测试用本机回环连接转发实际消息帧，绕过注册表发现。
 
 ### 大空间切换回归
 
@@ -109,14 +115,3 @@ uv run apps/extension/tests/firefox_switch_smoke.py
 ```
 
 Chromium 用 750 个顶层条目、共 780 个节点往返切换工作与空家庭空间。测试通过原生移动事件重建书签栏，记录前 10 个位置的变化次数、整树读取、单次按 ID 查询和请求耗时。前 10 项是观察窗口，实际屏幕宽度和书签标题会影响可见数量。脚本不测渲染帧率，也不使用固定毫秒数判定成败。Firefox MV2、MV3 分别覆盖 48 个可移动根节点、嵌套目录、固定项与分隔符。
-
-本机隔离 Chromium 三轮测试的中位数如下。两版都使用 0.4.2 本机服务和相同的合成数据。请求耗时包含切换前同步、备份、移动和状态回传。
-
-| 方向 | 扩展 | 前 10 项变化次数 | 首次变化的移动序号 | 整树读取 | 按 ID 查询 | 请求耗时 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 工作 → 家庭 | 0.4.2 | 750 | 1 | 757 | 0 | 3682 ms |
-| 工作 → 家庭 | 0.4.3 | 10 | 741 | 31 | 750 | 741 ms |
-| 家庭 → 工作 | 0.4.2 | 10 | 1 | 758 | 0 | 3381 ms |
-| 家庭 → 工作 | 0.4.3 | 10 | 1 | 32 | 750 | 672 ms |
-
-内测版使用独立的 `packaging/windows/preview-public.pem` 固定解压目录加载时的 Chromium ID。这个公钥只标识内测副本，不用于程序签名。请勿替换公钥或将它加入开发版清单。将 `YOPO_PREVIEW_STAGE` 指向安装包解出的程序目录或构建脚本输出的 source 目录，运行 `uv run apps/extension/tests/preview_setup_smoke.py`，检查离线指南、不同安装路径的 ID 和版本握手。

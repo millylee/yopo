@@ -1,6 +1,6 @@
 # Yopo 浏览器商店上架草稿
 
-**状态**　0.9.0 已按[首发记录](store-release.md)提交审核。以下是后续维护用的文案和审核步骤参考。扩展标题和短描述沿用 [manifest 语言资源](../apps/extension/public/_locales)。商店用户从[官网](https://yopo.milly.me/#setup)获取 Windows x64 便携程序，并按浏览器分别注册。不得把仅允许内测 ID 的安装器列为正式商店版的下载地址。
+[Chrome 应用商店](https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk)已上架 Yopo。Edge 和 Firefox 的[审核状态](store-release.md#商店入口与发布状态)由各自后台确认。以下是商店维护用的文案和审核步骤。扩展标题和短描述沿用 [manifest 语言资源](../apps/extension/public/_locales)。
 
 ## 简体中文 · zh-CN
 
@@ -12,7 +12,7 @@
 
 上班时打开项目文档，回家后换成常用网站。Yopo 让同一个浏览器的书签栏随空间切换。常用网址可以加入公共空间，在各个空间都看得到。
 
-**首次使用需要 Windows x64 上的 Yopo 本机程序。** 安装后，为当前浏览器注册连接。在扩展弹窗里检测连接，先备份书签，再预览并选择要整理的目录。未选中的原有书签留在浏览器中。
+**先从[官网](https://yopo.milly.me/#install)安装 Yopo 桌面程序。** Windows、macOS 和 Linux 的一键安装脚本会自动配置浏览器连接。先备份书签，再从扩展弹窗检测连接、预览并选择要整理的目录。未选中的书签留在原位。
 
 - **切换书签栏**　按空间移动书签和文件夹，保留目录层级。其他空间的书签仍可通过浏览器的书签管理器找到。空间切换不提供隐私隔离。
 - **快速收藏**　打开扩展，选择要保存到的空间和文件夹，确认当前页面的标题和网址。可尝试 Alt + Shift + Y 打开弹窗，实际快捷键取决于浏览器设置。
@@ -41,7 +41,7 @@
 
 工作時把專案文件放在書籤列，回家後換成平常常用的網站。Yopo 讓你在同一個瀏覽器裡切換不同的書籤空間。常用網址可放進共用空間，在各個空間都能看見。
 
-**首次使用需要在 Windows x64 上安裝 Yopo 電腦版。** 安裝後，為目前的瀏覽器註冊連線。在擴充功能中檢查連線，先備份書籤，再預覽並選取要整理的資料夾。未選取的原有書籤會留在瀏覽器裡。
+**請先從[官網](https://yopo.milly.me/#install)安裝 Yopo 電腦版。** Windows、macOS 和 Linux 的一鍵安裝指令會自動設定瀏覽器連線。先備份書籤，再從擴充功能檢查連線、預覽並選取要整理的資料夾。未選取的書籤會留在原位。
 
 - **切換書籤列**　依空間移動書籤和資料夾，保留資料夾層級。其他空間的書籤仍可在瀏覽器的書籤管理員中找到。切換空間無法隔離私人資料。
 - **快速收藏**　開啟擴充功能，選擇空間和資料夾，確認目前分頁的標題與網址。可嘗試按 Alt + Shift + Y 開啟彈出視窗，實際快速鍵以瀏覽器設定為準。
@@ -70,7 +70,7 @@
 
 Keep project documentation on your bookmarks bar during work, then switch to your personal sites at home. Put frequently used links in the shared space to see them in every space.
 
-**Initial setup requires the Yopo desktop app for Windows x64.** Register the connection for your browser when installing the desktop app. Check the connection in the extension, back up your bookmarks, then preview and select the folders to manage. Existing bookmarks you leave unselected stay in your browser.
+**Install the Yopo desktop app from the [website](https://yopo.milly.me/#install) first.** The installer sets up the browser connection on Windows, macOS and Linux. Back up your bookmarks, then check the connection in the extension, preview the tree and select the folders you want to manage. Unselected bookmarks stay in place.
 
 - **Switch your bookmarks bar.** Yopo moves bookmarks and folders while keeping their hierarchy. You can still find inactive spaces in the browser’s bookmark manager. Switching spaces does not provide privacy isolation.
 - **Save a page.** Open the extension, choose a space and folder, then review the current tab’s title and URL. Try Alt + Shift + Y to open the popup. The actual shortcut depends on your browser settings.
@@ -91,7 +91,7 @@ If you approve fetching missing icons, the desktop app requests `/favicon.ico` f
 
 ## 截图题注
 
-0.9.0 各渠道统一使用[英文推广素材](../scripts/marketing/README.md)，按商店语言选择以下题注。首图左侧为两种书签栏的示意，右侧为实际扩展弹窗。默认没有接管新标签页的构建以「离线导航」介绍最后一张图。
+各渠道统一使用[英文推广素材](../scripts/marketing/README.md)，按商店语言选择以下题注。首图左侧为两种书签栏的示意，右侧为实际扩展弹窗。默认没有接管新标签页的构建以「离线导航」介绍最后一张图。
 
 | 素材 | 简体中文 | 繁體中文 | English |
 | --- | --- | --- | --- |
@@ -117,13 +117,13 @@ If you approve fetching missing icons, the desktop app requests `/favicon.ico` f
 ### 提审前人工核对
 
 1. 使用对应渠道的正式构建核对扩展 ID、允许连接的 Host 清单、权限和更新渠道。确认没有混入开发版密钥、内测 ID 或个人数据。
-2. 为审核人员提供可用的 Windows x64 程序下载地址、校验值和安装说明。核实每个商店填写的技术支持、隐私政策、数据处理声明与实际版本一致。Firefox 需按实际处理的数据复核 `data_collection_permissions`，另附可复现构建的源代码与说明。
+2. 为审核人员提供对应平台的安装包、校验值和安装说明。核实每个商店填写的技术支持、隐私政策、数据处理声明与实际版本一致。Firefox 需按实际处理的数据复核 `data_collection_permissions`，另附可复现构建的源代码与说明。
 3. 在新配置文件中使用虚构数据测试。逐项检查三种语言的界面、截图、说明和权限理由。商店版未替换新标签页时，勿宣传默认接管新标签页。
 4. 在商店后台预览并人工确认发布范围、地区、版本、价格、渠道与上传权限。对照[发布渠道检查清单](store-release.md)记录提交 ID、审核状态和回退方案。
 
 ### Reviewer notes · English
 
-1. Use a fresh browser profile on Windows x64. Download the unsigned [Yopo desktop ZIP](https://yopo.milly.me/#setup) and extract it. Run the registration command shown for your browser from the folder containing yopo.exe, then start yopo.exe. This registers the Native Messaging host for the current Windows user.
+1. Use a fresh browser profile. Review and run the [desktop installer](https://yopo.milly.me/#install) under the same OS account as your browser. The installer configures Native Messaging and opens the local dashboard. Run `yopo doctor` to check the installation.
 2. Create two test folders on the browser’s bookmarks bar and add sample links. In Yopo, check the connection, preview the bookmarks, choose Work, select one folder and confirm. Leave the other folder unselected.
 3. Switch to Home, then back to Work. The unselected folder remains visible. The selected folder returns with its children. Use Manage bookmarks to move a test item into the shared space.
 4. Open the local web app to inspect folders and duplicate URLs. Review the extension’s offline dashboard in its settings. These steps require no cloud account. Leave remote sync and optional link checks off unless testing them with authorized test data.
