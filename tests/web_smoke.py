@@ -5,8 +5,9 @@
 """Run the embedded Yopo UI against a disposable daemon, database and browser.
 
 Build Yopo, then use `uv run tests/web_smoke.py`. Set YOPO_TEST_BIN for another
-binary and YOPO_TEST_CHROMIUM for a local Chromium executable. Never uses a
-running Yopo instance or a real storage provider.
+binary. YOPO_TEST_BROWSER selects chromium (default), firefox or webkit.
+YOPO_TEST_CHROMIUM / YOPO_TEST_FIREFOX / YOPO_TEST_WEBKIT can name a local
+Playwright browser. Never uses a running Yopo instance or a real provider.
 """
 
 from contextlib import contextmanager
@@ -42,7 +43,7 @@ def daemon(work):
     data = work / "data"
     session = data / "session.json"
     assert not session.exists(), "Expected an isolated, stopped test instance"
-    env = {**os.environ, "YOPO_PORT": "0", "YOPO_DATA_DIR": str(data)}
+    env = {**os.environ, "YOPO_PORT": "0", "YOPO_DATA_DIR": str(data), "YOPO_TRAY": "0"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     exe = work / EXE
     process = subprocess.Popen(
@@ -321,7 +322,8 @@ def settings(ui, sid, endpoint, files):
     ui.field("kind").select_option("local")
     ui.save()
     expect(panel("家庭")).to_contain_text("仅本地")
-    if os.name != "nt":  # Remote credentials currently require Windows DPAPI.
+    # Only write credentials on Unix when the caller supplies an isolated test keyring.
+    if os.name != "nt" and os.getenv("YOPO_TEST_KEYRING") != "1":
         return
     secret = secrets.token_hex(16)
 
@@ -354,10 +356,41 @@ def settings(ui, sid, endpoint, files):
     button(ui.dialog, "取消").click()
 
 
+def navigation_settings(ui):
+    """Open existing settings from the homepage without relying on the tray."""
+    page = ui.page
+    before = ui.state()
+    stored = before["defaultSync"]
+    page.goto(ui.origin + "/")
+    page.locator("[data-act=settings]").click()
+    panel = page.locator("#settings-panel")
+    expect(panel).to_contain_text(before["daemonVersion"])
+    panel.locator("[data-act=sync]").click()
+    expect(page).to_have_url(ui.origin + "/#sync")
+    expect(ui.heading).to_have_text("同步设置")
+    ui.view.locator("[data-act=default-config]").click()
+    kind = "webdav" if stored["kind"] == "local" else stored["kind"]
+    expect(ui.field("kind")).to_have_value(kind)
+    expect(ui.field("endpoint")).to_have_value(stored["endpoint"])
+    expect(ui.field("password")).to_have_value("")
+    button(ui.dialog, "取消").click()
+    after = ui.state()
+    for field in ("revision", "nodes", "spaces", "locale", "syncPaused", "navigationRevision"):
+        assert before[field] == after[field], field
+    for field in ("kind", "endpoint", "username", "bucket", "region"):
+        assert stored[field] == after["defaultSync"][field], field
+
+
 def exercise(work):
     shutil.copy2(os.environ.get("YOPO_TEST_BIN", ROOT / "target" / "debug" / EXE), work / EXE)
     with sync_playwright() as p, mock_storage() as (endpoint, files):
-        browser = p.chromium.launch(executable_path=os.getenv("YOPO_TEST_CHROMIUM"), headless=True)
+        name = os.getenv("YOPO_TEST_BROWSER", "chromium")
+        engine = {"chromium": p.chromium, "firefox": p.firefox, "webkit": p.webkit}[name]
+        if name == "webkit" and os.name == "nt":
+            # Windows WebKit can take several seconds to render a dialog save
+            # and its subsequent state refresh, even on a local connection.
+            expect.set_options(timeout=20_000)
+        browser = engine.launch(executable_path=os.getenv("YOPO_TEST_" + name.upper()), headless=True)
         try:
             with daemon(work) as origin, browser.new_context(color_scheme="light", service_workers="block") as ctx:
                 ui = Web(ctx.new_page(), origin)
@@ -366,10 +399,12 @@ def exercise(work):
                 public_transfer(ui, sid)
                 narrow_layout(ui)
                 settings(ui, sid, endpoint, files)
+                navigation_settings(ui)
                 before = ui.state()
                 assert not ui.errors, ui.errors
             with daemon(work) as origin, browser.new_context(service_workers="block") as ctx:
                 ui = Web(ctx.new_page(), origin)
+                navigation_settings(ui)
                 ui.visit(inner, "开发")
                 expect(ui.titles).to_have_text(["Beta"])
                 after = ui.state()
