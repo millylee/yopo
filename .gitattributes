@@ -1,0 +1,5 @@
+/install.sh text eol=lf
+/install.ps1 text eol=lf
+/install/*.txt text eol=lf
+/downloads/desktop/**/*.zip binary
+/downloads/desktop/**/*.tar.gz binary
