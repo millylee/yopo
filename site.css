@@ -41,9 +41,10 @@ h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.13}h1{font-size:clamp(40px,4.84vw,64p
 .packages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:24px 0}
 .packages>div{border-radius:16px;background:var(--tint);padding:24px}
 .packages a{display:inline-block;font-weight:600;margin-right:20px;padding:4px 0}
-.legacy>.cta{margin-top:20px}
-.legacy h3{margin-top:24px}
-.legacy details{border:0;padding:6px 0}
+#example-link{display:block;margin:auto;width:min(100%,1000px);border-radius:18px;cursor:zoom-in}
+#example-link .preview{width:100%;aspect-ratio:8/5}
+#caption{min-height:1.5em;margin:20px auto 0;max-width:52em;font-size:16px}
+@media(max-width:600px){#caption{font-size:14px}.modes button{padding-inline:4px}footer{flex-wrap:wrap}}
 .downloads code{max-width:800px}
 @media(max-width:870px){
   .hero{padding:40px 0 70px}.downloads{width:min(89%,610px);padding:44px 0 58px}

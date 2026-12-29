@@ -25,9 +25,7 @@ const labels = {
   linuxManual: ['云同步需先解锁 Secret Service。','雲端同步需先解鎖 Secret Service。'],
   manualGuide: ['手动下载后怎样安装？','手動下載後如何安裝？'],
   unixGuide: ['macOS 和 Linux · 解压 .tar.gz，在解压目录打开终端，依次运行 ./install.sh 和 ~/.local/bin/yopo open。','macOS 和 Linux · 解壓縮 .tar.gz，在解壓縮的資料夾開啟終端機，依序執行 ./install.sh 和 ~/.local/bin/yopo open。'],
-  winGuide: ['Windows · 在 yopo.exe 所在目录打开 PowerShell，运行下方命令注册 Chrome。如需注册其他浏览器，将 Chrome 换成 Edge 或 Firefox。','Windows · 在 yopo.exe 所在的資料夾開啟 PowerShell，執行下方指令註冊 Chrome。如需註冊其他瀏覽器，請將 Chrome 改為 Edge 或 Firefox。'],
-  legacy: ['Windows x64 正式版下载与 0.9.0 安装指引','Windows x64 正式版下載與 0.9.0 安裝指南'],
-  legacyOpen: ['启动 yopo.exe，再在扩展中检测连接、预览书签并备份后启用。','啟動 yopo.exe，再到擴充功能檢查連線、預覽書籤並備份後啟用。'],
+  winGuide: ['Windows · 双击 yopo.exe 可直接使用导航页。如需连接浏览器，在解压目录打开 PowerShell，查看并运行 .\\install.ps1。脚本会联网下载并校验签名清单指定的安装包，自动配置连接。','Windows · 按兩下 yopo.exe 可直接使用導覽頁。如需連接瀏覽器，在解壓縮目錄開啟 PowerShell，檢視並執行 .\\install.ps1。指令碼會連線下載並驗證簽章清單指定的安裝套件，自動設定連線。'],
   commands: ['管理桌面程序','管理電腦版程式'],
   doctor: ['检查安装和连接','檢查安裝與連線'], start: ['启动服务','啟動服務'], restart: ['重启服务','重新啟動服務'],
   update: ['更新程序','更新程式'], uninstall: ['卸载程序，保留书签和设置','解除安裝，保留書籤與設定'],
@@ -36,26 +34,35 @@ const labels = {
   photos: ['相册','相簿'], recipes: ['食谱','食譜'],
   spaces: ['书签栏空间','書籤列空間'], work: ['工作','工作'], home: ['家庭','家庭'], try: ['点选工作或家庭，试试切换书签栏','選擇工作或家庭，試試切換書籤列'],
   inside: ['看看 Yopo 怎么整理书签','看看 Yopo 如何整理書籤'],
-  library: ['本机导航','本機導覽'],organize: ['批量移动','批次移動'],dedupe: ['查找重复','尋找重複項目'],offline: ['离线浏览','離線瀏覽'],
+  navigation: ['书签导航','書籤導覽'], settings: ['设置','設定'], library: ['书签管理','書籤管理'],
+  organize: ['批量移动','批次移動'], dedupe: ['查找重复','尋找重複項目'], offline: ['离线浏览','離線瀏覽'],
+  navHint: ['为常用书签添加封面，按空间和文件夹浏览收藏。','為常用書籤加入封面，依空間和資料夾瀏覽收藏。'],
+  settingsHint: ['从右上角进入设置，配置 WebDAV 或 S3，切换语言和外观。','從右上角開啟設定，連接 WebDAV 或 S3，切換語言和外觀。'],
+  libraryHint: ['查看当前空间与公共空间的书签和文件夹。','查看目前空間與共用空間的書籤和資料夾。'],
+  moveHint: ['勾选书签和整个文件夹，确认去向后再移动。','勾選書籤和整個資料夾，確認目的地後再移動。'],
+  dedupeHint: ['比较相同网址所在的目录，再决定保留哪一份。','比對相同網址所在的資料夾，再決定保留哪一份。'],
+  offlineHint: ['本机服务已退出时，仍可在扩展中浏览缓存的书签。','電腦版已結束時，仍可在擴充功能中瀏覽快取的書籤。'],
   setupTitle: ['连接你的浏览器','連接你的瀏覽器'],
   one: ['一行命令即可安装 Yopo、为 Chrome、Edge 和 Firefox 注册本机程序，并打开本机导航页。想让浏览器书签栏跟着切换，再单独安装扩展。','一行指令即可安裝 Yopo、為 Chrome、Edge 和 Firefox 註冊本機程式，並開啟本機導覽頁。若想讓瀏覽器書籤列一起切換，再另外安裝擴充功能。'],
-  zip: ['下载最新正式版 (.zip)','下載最新正式版 (.zip)'], unsigned: ['Windows x64 · 便携程序尚未签名','Windows x64 · 可攜式程式尚未簽署'],
-  history: ['全部版本','所有版本'], original: ['0.9.0 首发包','0.9.0 首發版'],
-  guide: ['安装说明','安裝說明'],license: ['许可证','授權條款'],
+  license: ['许可证','授權條款'],
   first:['先备份原有书签','先備份原有書籤'],
-  backup:['从浏览器导出原生书签。如果已经在用 Yopo，请先完成同步，导出完整迁移备份并暂停旧扩展。不要让两个扩展同时管理同一棵书签树。','從瀏覽器匯出原生書籤。如果已經在用 Yopo，請先完成同步，匯出完整移轉備份並暫停舊版。請勿讓兩個擴充功能同時管理同一棵書籤樹。'],
+  backup:['从浏览器导出一份 HTML 书签备份。同一套书签只交给一份扩展管理。','從瀏覽器匯出一份 HTML 書籤備份。同一套書籤只交給一個擴充功能管理。'],
   second:['安装商店版扩展','安裝商店版擴充功能'],
   chrome: ['在 Chrome 应用商店安装 · Chrome 134+ ↗','前往 Chrome 線上應用程式商店安裝 · Chrome 134+ ↗'],
   stores: ['Edge 134+ 和 Firefox 140+ 的扩展仍在审核中。桌面安装包不含扩展。','Edge 134+ 和 Firefox 140+ 的擴充功能仍在審核中。電腦版安裝檔不含擴充功能。'],
-  third: ['注册 0.9.0 本机程序','註冊 0.9.0 本機程式'],
-  register:['把压缩包解压到固定目录，在 yopo.exe 所在目录打开 PowerShell。核对脚本后，只执行你要连接的浏览器对应的命令。以下命令使用商店版的正式 ID，不适用于开发者加载的解压版。','將壓縮檔解壓縮到固定資料夾，在 yopo.exe 所在的資料夾開啟 PowerShell。核對指令碼後，只執行你要連接的瀏覽器所對應的指令。以下指令使用商店版的正式 ID，不適用於開發人員載入的解壓縮版本。'],
-  fourth:['选择要管理的书签','選擇要管理的書籤'],
-  enable:['在扩展里检测连接并预览书签。先勾选一个测试文件夹，确认备份后再启用。遇到旧版注册冲突，请先停止操作并反馈。','在擴充功能裡檢查連線並預覽書籤。先勾選一個測試資料夾，確認備份後再啟用。遇到舊版註冊衝突，請先停止操作並回報。'],
+  choose:['选择要管理的书签','選擇要管理的書籤'],
+  enable:['在扩展里检测连接并预览书签。先勾选一个测试文件夹，确认备份后再切换空间。','在擴充功能中檢查連線並預覽書籤。先勾選一個測試資料夾，確認備份後再切換空間。'],
   data:['本机备份可能包含未选中的书签。可选的 WebDAV 或 S3 同步会包含完整网址，浏览器自身的账号同步也可能传播变动。请选择对应的浏览器查看详情。','本機備份可能包含未選取的書籤。選用的 WebDAV 或 S3 同步會包含完整網址，瀏覽器的帳號同步也可能將變動套用至其他裝置。請選擇對應的瀏覽器查看細節。']
 }
 const el = id => document.getElementById(id)
 const language = el('language')
 const english = {
+  navHint: 'Add covers to favorite bookmarks and browse by space or folder.',
+  settingsHint: 'Open Settings at the top right to configure WebDAV or S3 and change the language or theme.',
+  libraryHint: 'See your current space and shared bookmarks together.',
+  moveHint: 'Select bookmarks and folders, then check the destination before moving them.',
+  dedupeHint: 'Compare folder paths before deciding which copy to keep.',
+  offlineHint: 'Browse cached bookmarks in the extension even when the desktop service is stopped.',
   photos:'Photos', recipes:'Recipes', copied:'Copied', terminal:'Terminal',
   windows:'Run in PowerShell on Windows x64. The unsigned app will open your local library.',
   macos:'Run in Terminal to open your local library. The app has an ad hoc signature and is not notarized by Apple.',
@@ -159,18 +166,29 @@ function switchSpace(home) {
   el('folder2').textContent = t(home ? 'recipes' : 'design')
 }
 for (const button of document.querySelectorAll('[data-space]')) button.onclick = () => switchSpace(button.dataset.space === 'home')
-for (const button of document.querySelectorAll('[data-slide]')) button.onclick = () => {
-  for (const b of document.querySelectorAll('[data-slide]')) b.setAttribute('aria-pressed', String(b === button))
-  el('example').src = 'assets/' + button.dataset.slide + '.png'
-  el('example').alt = button.textContent
+const slides = [...document.querySelectorAll('[data-slide]')]
+const hints = {navigation:'navHint', settings:'settingsHint', '01-library':'libraryHint',
+  '02-organize':'dedupeHint', '03-manage':'moveHint', '04-newtab':'offlineHint'}
+function showPreview(button) {
+  const name = button.dataset.slide
+  const localize = name === 'navigation' || name === 'settings'
+  const suffix = localize ? ({en:'-en', 'zh-CN':'', 'zh-TW':'-zh-TW'})[language.value] : ''
+  const src = 'assets/' + name + suffix + '.png'
+  const image = el('example')
+  image.src = src
+  image.alt = 'Yopo · ' + button.textContent
+  el('example-link').href = src
+  el('caption').textContent = t(hints[name])
+  for (const slide of slides) slide.setAttribute('aria-pressed', String(slide === button))
 }
+for (const button of slides) button.onclick = () => showPreview(button)
 function translate() {
   document.documentElement.lang = language.value
   document.title = 'Yopo · ' + t('spaces')
   for(const node of elements) node.textContent = t(node.dataset.t)
   renderInstall()
   switchSpace(el('demo').classList.contains('home'))
-  el('example').alt = document.querySelector('[data-slide][aria-pressed=true]').textContent
+  showPreview(slides.find(button => button.getAttribute('aria-pressed') === 'true'))
   for (const link of document.querySelectorAll('#privacy a')) link.hash = language.value === 'en' ? 'en' : language.value === 'zh-TW' ? 'zh-Hant' : 'zh-Hans'
 }
 const locale = new URL(location.href).searchParams.get('lang') || navigator.language
@@ -182,9 +200,4 @@ language.onchange = () => {
   translate()
 }
 translate()
-function showLinkedGuide() {
-  if (location.hash === '#legacy') el('legacy').open = true
-}
-window.addEventListener('hashchange', showLinkedGuide)
-showLinkedGuide()
 if (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost') loadDownloads()

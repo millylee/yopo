@@ -7,8 +7,8 @@
 <meta name="description" content="Switch between work and home on your browser’s bookmarks bar. Get the Yopo desktop companion for Windows, macOS or Linux, setup instructions and privacy information.">
 <title>Yopo · Bookmark spaces</title>
 <link rel="icon" href="assets/pip.svg" type="image/svg+xml">
-<link rel="stylesheet" href="site.css?v=install-1">
-<script src="site.js?v=install-1" defer></script>
+<link rel="stylesheet" href="site.css?v=gallery-2">
+<script src="site.js?v=gallery-2" defer></script>
 </head>
 <body>
 <header class="wrap"><a href="./" aria-label="Yopo"><img src="assets/yopo.svg" alt="Yopo" width="124" height="35"></a>
@@ -53,12 +53,17 @@
 <div class="wrap">
 <h2 data-t="inside">A closer look at Yopo</h2>
 <div class="modes" role="group" aria-label="Preview">
-<button data-slide="01-library" aria-pressed="true" data-t="library">Library</button>
+<button data-slide="navigation" aria-pressed="true" data-t="navigation">Dashboard</button>
+<button data-slide="settings" aria-pressed="false" data-t="settings">Settings</button>
+<button data-slide="01-library" aria-pressed="false" data-t="library">Library</button>
 <button data-slide="03-manage" aria-pressed="false" data-t="organize">Move in bulk</button>
 <button data-slide="02-organize" aria-pressed="false" data-t="dedupe">Find duplicates</button>
 <button data-slide="04-newtab" aria-pressed="false" data-t="offline">Offline view</button>
 </div>
-<img class="preview" id="example" loading="lazy" src="assets/01-library.png" width="1280" height="800" alt="Yopo library">
+<a id="example-link" href="assets/navigation-en.png" target="_blank" rel="noopener">
+<img class="preview" id="example" loading="lazy" src="assets/navigation-en.png" width="1440" height="900" alt="Yopo dashboard">
+</a>
+<p class="fine" id="caption" aria-live="polite"></p>
 </div>
 </section>
 <section class="wrap guide" id="setup">
@@ -79,11 +84,11 @@
 </details>
 </div>
 <ol>
-<li><h3 data-t="first">Back up your bookmarks</h3><p data-t="backup">Export your browser bookmarks. If you already use Yopo, finish syncing, export a migration backup and pause the old extension. Never run two copies on one bookmark tree.</p></li>
+<li><h3 data-t="first">Back up your bookmarks</h3><p data-t="backup">Export your bookmarks as HTML from your browser. Use only one extension to manage each bookmark tree.</p></li>
 <li><h3 data-t="second">Install the store extension</h3>
 <a class="store" href="https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk" data-t="chrome">Get Yopo for Chrome 134+ ↗</a>
 <p data-t="stores">Edge 134+ and Firefox 140+ are under review. Extensions are distributed separately from the desktop app.</p></li>
-<li><h3 data-t="fourth">Choose what to manage</h3><p data-t="enable">Open the extension, check the connection and preview your bookmarks. Try one test folder first. Confirm the backup before enabling spaces. If an earlier registration conflicts, stop and contact support.</p></li>
+<li><h3 data-t="choose">Choose what to manage</h3><p data-t="enable">Check the connection in the extension, preview the tree and start with one test folder. Confirm the backup, then switch spaces.</p></li>
 </ol></section>
 <section class="wrap downloads" id="manual">
 <div class="manual-head"><h2 data-t="manualTitle">Download the desktop preview</h2>
@@ -100,20 +105,7 @@
 </div>
 <details><summary data-t="manualGuide">Set up a manual download</summary>
 <p class="fine" data-t="unixGuide">macOS and Linux · Extract the .tar.gz, open a terminal in that folder and run ./install.sh followed by ~/.local/bin/yopo open.</p>
-<p class="fine" data-t="winGuide">Windows · In the folder with yopo.exe, open PowerShell. Register the browser you use with the command below. Replace Chrome with Edge or Firefox as needed.</p>
-<code>.\scripts\register-host.ps1 -Browser Chrome -Store</code>
-</details>
-<details class="legacy" id="legacy"><summary data-t="legacy">Windows x64 stable release and 0.9.0 setup</summary>
-<a class="cta" href="https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip" data-t="zip">Download latest release (.zip)</a>
-<p class="fine" data-t="unsigned">Windows x64 · Unsigned portable app</p>
-<a href="https://github.com/millylee/yopo/releases/latest/download/SHA256SUMS" class="meta">SHA-256</a> · <a class="meta" href="https://github.com/millylee/yopo/releases" data-t="history">All releases</a> · <a class="meta" href="LICENSE" data-t="license">License</a>
-<p class="fine"><a class="meta" href="downloads/Yopo-0.9.0-Windows-x64-Store.zip" download data-t="original">Original 0.9.0 ZIP</a> · <a class="meta" href="downloads/SHA256SUMS.txt">0.9.0 SHA-256</a> · <a class="meta" href="downloads/README.txt" data-t="guide">Setup guide</a></p>
-<h3 data-t="third">Register the 0.9.0 desktop app</h3>
-<p class="fine" data-t="register">Extract the ZIP to a permanent folder. In PowerShell, open the folder containing yopo.exe. Review the script and run the command for your browser. These commands use the official store IDs. They do not apply to unpacked extensions.</p>
-<details open><summary>Chrome 134+</summary><code>.\scripts\register-host.ps1 -Browser Chrome -ExtensionId amgcoppimcnphahjpmimgonlleiflgdk</code></details>
-<details><summary>Microsoft Edge 134+</summary><code>.\scripts\register-host.ps1 -Browser Edge -ExtensionId boekofglnhkncggdoiockcnokmbdfeci</code></details>
-<details><summary>Firefox 140+</summary><code>.\scripts\register-host.ps1 -Browser Firefox</code></details>
-<p class="fine" data-t="legacyOpen">Start yopo.exe, then check the connection and preview your bookmarks in the extension before enabling spaces.</p>
+<p class="fine" data-t="winGuide">Windows · Open yopo.exe to use the dashboard. To connect a browser, open PowerShell in the extracted folder, review and run .\install.ps1. It downloads and verifies the package in the signed manifest and sets up the connection.</p>
 </details>
 </section>
 <section id="privacy" class="wrap info">
@@ -122,5 +114,5 @@
 <div><a href="privacy/chrome.html">Chrome ↗</a> <a href="privacy/edge.html">Edge ↗</a> <a href="privacy/firefox.html">Firefox ↗</a></div>
 </section>
 </main>
-<footer class="wrap"><img src="assets/yopo.svg" width="92" alt="Yopo"><span>© 2026 Milly</span><a href="https://github.com/millylee/yopo/issues" data-t="help">Support</a><a href="https://github.com/millylee/yopo">GitHub ↗</a></footer>
+<footer class="wrap"><img src="assets/yopo.svg" width="92" alt="Yopo"><span>© 2026 Milly</span><a href="LICENSE" data-t="license">License</a><a href="https://github.com/millylee/yopo/issues" data-t="help">Support</a><a href="https://github.com/millylee/yopo">GitHub ↗</a></footer>
 </body></html>
