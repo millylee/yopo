@@ -66,6 +66,8 @@ def package_desktop(output, release, target_dir):
         for filename in ("install.sh", "uninstall.sh", "README.txt"):
             shutil.copyfile(ROOT / "packaging/unix" / filename, folder / filename)
             (folder / filename).chmod(0o755 if filename.endswith(".sh") else 0o644)
+        shutil.copyfile(ROOT / "scripts/install.sh", folder / "bootstrap.sh")
+        (folder / "bootstrap.sh").chmod(0o755)
         shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
         if system == "macos":
             make_app(folder / "Yopo.app", release, exe)

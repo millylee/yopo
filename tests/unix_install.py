@@ -39,6 +39,7 @@ class Installer(unittest.TestCase):
         for script in ("install.sh", "uninstall.sh"):
             shutil.copyfile(SCRIPTS / script, self.package / script)
             (self.package / script).chmod(0o755)
+        shutil.copyfile(ROOT / "scripts/install.sh", self.package / "bootstrap.sh")
         if MACOS:
             (self.package / "Yopo.app/Contents/Info.plist").write_text("fixture")
             self.app = self.home / "Applications/Yopo.app"
@@ -51,6 +52,7 @@ class Installer(unittest.TestCase):
             (self.package / "yopo.png").write_bytes(b"icon")
             self.app = self.exe = self.home / ".local/bin/yopo"
             self.configure_linux(self.home / ".config", self.home / ".local/share")
+        self.cli = self.home / ".local/bin/yopo"
 
     def configure_linux(self, config, data, chrome_config=None):
         self.data = data
@@ -69,6 +71,10 @@ class Installer(unittest.TestCase):
         return result.stderr
 
     def check_install(self, chrome_id=CHROME, edge_id=EDGE, handshake=False):
+        state = self.data / "app.yopo.installer"
+        for script in ("install.sh", "bootstrap.sh"):
+            self.assertEqual((state / script).read_bytes(), (self.package / script).read_bytes())
+        self.assertTrue(os.access(self.cli, os.X_OK))
         self.assertTrue(os.access(self.exe, os.X_OK))
         self.assertEqual(self.exe.read_bytes(), (self.package / PROGRAM).read_bytes())
         if not MACOS:
@@ -110,7 +116,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(reply["protocolVersion"], 1)
 
     def check_uninstalled(self):
-        for item in [self.app, self.chrome, self.edge, self.firefox, self.data / "app.yopo.installer"]:
+        for item in [self.app, self.cli, self.chrome, self.edge, self.firefox, self.data / "app.yopo.installer"]:
             self.assertFalse(item.exists(), item)
         if not MACOS:
             self.assertFalse(self.desktop.exists())
@@ -126,6 +132,8 @@ class Installer(unittest.TestCase):
         self.invoke("install", "--chrome-id", "a" * 32, "--edge-id", "p" * 32)
         self.check_install("a" * 32, "p" * 32)
         self.invoke("install")
+        self.check_install("a" * 32, "p" * 32)
+        self.invoke("install", "--chrome-id", CHROME, "--edge-id", EDGE)
         self.check_install()
         self.invoke("uninstall")
         self.invoke("uninstall")
@@ -188,6 +196,51 @@ class Installer(unittest.TestCase):
         self.invoke("install", success=False)
         self.assertTrue(self.chrome.is_symlink())
         self.assertFalse(self.app.exists())
+
+    def test_legacy_receipt_and_existing_bin(self):
+        self.invoke("install", "--chrome-id", "a" * 32)
+        # Simulate a v1 install that shipped no local maintenance scripts.
+        state = self.data / "app.yopo.installer"
+        receipt = state / "receipt"
+        scripts = [state / "install.sh", state / "bootstrap.sh"]
+        if MACOS:
+            scripts.append(self.cli)
+        for path in scripts:
+            path.unlink()
+        lines = receipt.read_text().splitlines()
+        receipt.write_text("".join(line + "\n" for line in lines if not any(
+            line.endswith(" " + str(path)) for path in scripts)))
+        alternate = self.home / "bin/yopo"
+        alternate.parent.mkdir()
+        self.env["PATH"] = str(alternate.parent) + ":" + self.env["PATH"]
+        self.invoke("install")
+        self.check_install("a" * 32)
+        self.assertEqual(shutil.which("yopo", path=self.env["PATH"]), str(alternate))
+        self.env["PATH"] = os.environ["PATH"]
+        self.invoke("uninstall")
+        self.check_uninstalled()
+        self.assertFalse(alternate.exists())
+
+    def test_rollback_on_partial_replacement(self):
+        self.invoke("install")
+        state = self.data / "app.yopo.installer"
+        files = (self.exe, self.chrome, self.edge, state / "receipt")
+        before = [path.read_bytes() for path in files]
+        self.source.write_bytes(b"replacement")
+        tools = self.root / "tools"
+        tools.mkdir()
+        self.env.update(PATH=str(tools) + ":" + self.env["PATH"], FAIL_TARGET=str(self.edge))
+        shim = tools / "mv"
+        shim.write_text(
+            '#!/bin/sh\ncase "$1" in */new) [ "$2" != "$FAIL_TARGET" ] || exit 1 ;; esac\n'
+            'exec /bin/mv "$@"\n'
+        )
+        shim.chmod(0o700)
+        self.invoke("install", "--chrome-id", "a" * 32, "--edge-id", "b" * 32, success=False)
+        self.assertEqual(before, [path.read_bytes() for path in files])
+        self.assertFalse(list(self.home.rglob(".yopo.*")))
+        self.invoke("uninstall")
+        self.check_uninstalled()
 
     @unittest.skipIf(MACOS, "Linux XDG directories")
     def test_xdg_paths(self):
