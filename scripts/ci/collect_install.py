@@ -19,7 +19,9 @@ def digest(data):
 
 def get(endpoint, binary=False):
     cmd = ["gh", "api", f"repos/{REPO}/{endpoint}"]
-    if binary:
+    # Release assets negotiate raw bytes. Actions has a dedicated /zip
+    # endpoint which instead requires the normal GitHub API Accept header.
+    if binary and endpoint.startswith("releases/assets/"):
         cmd += ["-H", "Accept: application/octet-stream"]
     raw = subprocess.check_output(cmd, timeout=180)
     return raw if binary else json.loads(raw)
