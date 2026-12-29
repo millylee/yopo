@@ -21,6 +21,7 @@ test('HTTP uses the local API and preserves the optimistic operation ID',async()
     assert.equal(request.headers['X-Yopo'],'1')
     assert.equal(request.redirect,'error')
     assert.equal(request.mode,'same-origin')
+    assert.equal(request.referrerPolicy,request.method==='POST'?'same-origin':'no-referrer')
     assert.equal(request.cache,'no-store')
     assert(request.signal instanceof AbortSignal)
   }

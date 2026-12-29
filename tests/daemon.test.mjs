@@ -142,6 +142,9 @@ test('local API, atomic tree edits, recovery, optimistic merge and replay',async
   await a.start()
   assert.equal((await fetch(a.base+'/api/state')).status,403)
   assert.equal((await fetch(a.base+'/api/state',{headers:{'X-Yopo':1,Origin:'https://unrelated.example'}})).ok,false)
+  assert.equal((await fetch(a.base+'/api/command',{method:'POST',
+    headers:{'X-Yopo':'1','Content-Type':'application/json',Origin:'null'},
+    body:JSON.stringify({action:'snapshot'})})).ok,false)
   assert.match(await(await fetch(a.base)).text(),/Yopo/)
   const parent={...bookmark('folder'),type:'folder',url:''}
   const child={...bookmark('child'),parentId:parent.id}
