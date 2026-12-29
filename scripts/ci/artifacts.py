@@ -143,6 +143,8 @@ def windows(output, release, target_dir):
     folder = f"Yopo-{release}-Windows-x64-Store"
     companion = output / "Yopo-Windows-x64-Store.zip"
     with ZipFile(companion, "x", compression=ZIP_DEFLATED) as archive:
+        for script in ("install.ps1", "windows-manage.ps1"):
+            archive.write(ROOT / "scripts" / script, f"{folder}/{script}")
         for path in (binary, ROOT / "scripts/register-host.ps1", ROOT / "LICENSE"):
             member = "scripts/register-host.ps1" if path.suffix == ".ps1" else path.name
             archive.write(path, f"{folder}/{member}")
@@ -151,6 +153,9 @@ def windows(output, release, target_dir):
     with ZipFile(companion) as archive:
         check_archive(archive)
         check(archive.read(f"{folder}/yopo.exe") == binary.read_bytes(), "Different companion binary")
+        for name in ("install.ps1", "windows-manage.ps1", "scripts/register-host.ps1"):
+            check(archive.read(f"{folder}/{name}") == (ROOT / "scripts" / Path(name).name).read_bytes(),
+                  "Unexpected Windows installer script")
 
 
 def git_bytes_archive(*paths):
