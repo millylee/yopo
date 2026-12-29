@@ -23,6 +23,10 @@ pub fn prepare_directory(dir: &Path, writes_data: bool) -> Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
+    validate_directory(dir, true)
+}
+
+pub fn validate_directory(dir: &Path, allow_fix: bool) -> Result<()> {
     let handle = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -36,7 +40,7 @@ pub fn prepare_directory(dir: &Path, writes_data: bool) -> Result<()> {
     if meta.mode() & 0o077 != 0 {
         // Never silently chmod an arbitrary path such as $HOME or /tmp.
         ensure!(
-            env::var_os("YOPO_DATA_DIR").is_none(),
+            allow_fix && env::var_os("YOPO_DATA_DIR").is_none(),
             "请将 YOPO_DATA_DIR 指向仅当前用户可访问的专用目录（权限 700）"
         );
         handle.set_permissions(fs::Permissions::from_mode(0o700))?;
@@ -73,20 +77,6 @@ pub fn spawn_daemon(cmd: &mut Command) -> Result<()> {
         let _ = child.wait();
     });
     Ok(())
-}
-
-pub async fn wait_stopped(dir: &Path) -> Result<()> {
-    // The authenticated response precedes session cleanup. Wait for the same
-    // lock serve() holds across shutdown so an immediate restart is safe.
-    let lock = fs::File::open(dir.join("daemon.lock"))?;
-    for _ in 0..150 {
-        match lock.try_lock() {
-            Ok(()) => return Ok(()),
-            Err(fs::TryLockError::WouldBlock) => sleep(Duration::from_millis(20)).await,
-            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
-        }
-    }
-    bail!("等待本地服务退出超时")
 }
 
 pub async fn open(url: &str) -> Result<()> {

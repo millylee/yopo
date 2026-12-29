@@ -1,3 +1,6 @@
+mod cli;
+mod doctor;
+mod installer;
 mod links;
 mod model;
 mod native;
@@ -15,11 +18,11 @@ mod unix;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    process::ExitCode,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -30,6 +33,9 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub struct Session {
     port: u16,
     key: String,
+    // Older Native Messaging hosts ignore this field. Legacy daemons without
+    // it can still serve browser messages, but can't be stopped by a new CLI.
+    executable: Option<PathBuf>,
 }
 impl Session {
     fn url(&self) -> String {
@@ -61,6 +67,7 @@ impl App {
             session: Session {
                 port,
                 key: format!("{}{}", store::uuid(), store::uuid()),
+                executable: Some(std::env::current_exe()?),
             },
             stop: tokio::sync::Notify::new(),
             changed: tokio::sync::Notify::new(),
@@ -77,9 +84,7 @@ async fn serve(dir: &Path) -> Result<()> {
         .write(true)
         .open(dir.join("daemon.lock"))?;
     lock.try_lock().context("此数据目录已有 Yopo 服务")?;
-    let port = std::env::var("YOPO_PORT")
-        .unwrap_or_else(|_| "17321".into())
-        .parse::<u16>()?;
+    let port = cli::port()?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .context("端口已占用，可设置 YOPO_PORT")?;
@@ -112,7 +117,7 @@ async fn serve(dir: &Path) -> Result<()> {
 }
 
 #[tokio::main(worker_threads = 3)]
-async fn main() -> Result<()> {
+async fn main() -> Result<ExitCode> {
     let mut args = std::env::args().skip(1);
     let arg = args.next().unwrap_or_else(|| "open".to_owned());
     // Older versions of Finder pass a process serial number on app launch.
@@ -122,9 +127,40 @@ async fn main() -> Result<()> {
     } else {
         arg
     };
-    if matches!(arg.as_str(), "--help" | "-h") {
-        println!("yopo [open|serve|native|status|stop|check|probe]");
-        return Ok(());
+    // Browsers supply their own extra arguments (including a Windows HWND).
+    let host = arg == "native"
+        || arg.starts_with("chrome-extension://")
+        || (Path::new(&arg).is_absolute()
+            && Path::new(&arg).file_name().and_then(|name| name.to_str())
+                == Some("app.yopo.native.json")
+            && args.next().as_deref() == Some("yopo@local.yopo.app")
+            && args.next().is_none());
+    ensure!(
+        host || args.len() == 0,
+        "参数无效，使用 yopo --help 查看命令"
+    );
+    let command = if host { "native" } else { &arg };
+    match command {
+        "--help" | "-h" => {
+            println!("yopo [open|serve|native|status|stop|check|probe|start|restart|doctor|update|uninstall|--version]
+  open (默认)   启动或复用服务并打开导航页
+  start         仅启动后台服务
+  restart       重启当前安装的后台服务
+  serve         在前台运行服务
+  status / stop 查看或停止当前服务，未运行时退出码为 3
+  doctor        只读检查服务、本机注册和系统环境
+  update        通过本机安装脚本更新
+  uninstall     卸载程序，保留用户数据
+  native        浏览器 Native Messaging
+  check / probe 检查远端同步目录 / 测试远端条件写入");
+            return Ok(ExitCode::SUCCESS);
+        }
+        "--version" | "-V" => {
+            println!("yopo {}", env!("CARGO_PKG_VERSION"));
+            return Ok(ExitCode::SUCCESS);
+        }
+        "update" | "uninstall" => return installer::run(command),
+        _ => {}
     }
     let dir = match std::env::var_os("YOPO_DATA_DIR") {
         Some(value) => PathBuf::from(value),
@@ -133,25 +169,20 @@ async fn main() -> Result<()> {
             .data_local_dir()
             .join("Yopo"),
     };
+    match command {
+        "doctor" => return doctor::run(&dir).await,
+        "start" | "restart" | "status" | "stop" => return cli::service(&dir, command).await,
+        "open" | "native" | "serve" | "check" | "probe" => {}
+        _ => bail!("使用 yopo --help 查看命令"),
+    }
     #[cfg(unix)]
-    unix::prepare_directory(&dir, arg != "open")?;
+    unix::prepare_directory(&dir, command != "open")?;
     #[cfg(not(unix))]
     fs::create_dir_all(&dir)?;
-    match arg.as_str() {
-        "check" | "probe" => sync::check_directory(&dir, arg == "probe").await?,
+    match command {
+        "check" | "probe" => sync::check_directory(&dir, command == "probe").await?,
         "serve" => serve(&dir).await?,
         "native" => native::host(&dir).await?,
-        s if s.starts_with("chrome-extension://") => native::host(&dir).await?,
-        // Firefox supplies exactly the absolute native manifest path and Gecko ID.
-        // The manifest's allowed_extensions list enforces the browser-side grant.
-        s if Path::new(s).is_absolute()
-            && Path::new(s).file_name().and_then(|name| name.to_str())
-                == Some("app.yopo.native.json")
-            && args.next().as_deref() == Some("yopo@local.yopo.app")
-            && args.next().is_none() =>
-        {
-            native::host(&dir).await?
-        }
         "open" => {
             let resp = native::wake(&dir).await?;
             let url = resp["url"].as_str().context("无法打开导航页")?;
@@ -167,21 +198,7 @@ async fn main() -> Result<()> {
                 .arg(url)
                 .spawn()?;
         }
-        "status" | "stop" => {
-            let resp = native::send(
-                &dir,
-                &json!({"action":if arg=="status"{"open"}else{"stop"}}),
-            )
-            .await
-            .context("本地服务未运行")?;
-            ensure!(resp["ok"] == true, "无法连接服务");
-            #[cfg(unix)]
-            if arg == "stop" {
-                unix::wait_stopped(&dir).await?;
-            }
-            println!("{resp}");
-        }
-        _ => bail!("使用 yopo --help 查看命令"),
+        _ => unreachable!(),
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

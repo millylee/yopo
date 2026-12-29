@@ -97,29 +97,10 @@ pub fn backup(dir: &Path, msg: &Value) -> Result<()> {
 
 pub async fn send(dir: &Path, req: &Value) -> Result<Value> {
     let session: Session = serde_json::from_slice(&fs::read(dir.join("session.json"))?)?;
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_millis(600))
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let resp = client
-        .post(format!("{}/native", session.url()))
-        .header("X-Yopo-Host", &session.key)
-        .header("X-Yopo-Protocol", crate::PROTOCOL_VERSION)
-        .json(req)
-        .send()
-        .await?;
-    Ok(resp.json().await?)
+    send_to(&session, req).await
 }
 
-pub async fn wake(dir: &Path) -> Result<Value> {
-    let msg = json!({"action":"open"});
-    if let Ok(v) = send(dir, &msg).await
-        && v["ok"] == true
-    {
-        return Ok(v);
-    }
+pub fn spawn_daemon() -> Result<()> {
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve")
         .stdin(Stdio::null())
@@ -151,6 +132,34 @@ pub async fn wake(dir: &Path) -> Result<Value> {
     crate::unix::spawn_daemon(&mut cmd)?;
     #[cfg(not(any(unix, windows)))]
     cmd.spawn()?;
+    Ok(())
+}
+
+pub async fn send_to(session: &Session, req: &Value) -> Result<Value> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_millis(600))
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let resp = client
+        .post(format!("{}/native", session.url()))
+        .header("X-Yopo-Host", &session.key)
+        .header("X-Yopo-Protocol", crate::PROTOCOL_VERSION)
+        .json(req)
+        .send()
+        .await?;
+    Ok(resp.json().await?)
+}
+
+pub async fn wake(dir: &Path) -> Result<Value> {
+    let msg = json!({"action":"open"});
+    if let Ok(v) = send(dir, &msg).await
+        && v["ok"] == true
+    {
+        return Ok(v);
+    }
+    spawn_daemon()?;
     for _ in 0..80 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if let Ok(v) = send(dir, &msg).await
