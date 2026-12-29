@@ -6,6 +6,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if ($CleanupPid) {
+    function Get-YopoCleanupHash([string]$File) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($File))).Replace('-', '') }
+        finally { $sha.Dispose() }
+    }
     if ([IO.Path]::GetFileName($PSScriptRoot) -cnotmatch '^\.yopo-stage-[a-f0-9]{32}$' -or
         [IO.Path]::GetFileName($PSCommandPath) -cne 'old-windows-manage.ps1') { throw 'Invalid cleanup location.' }
     Wait-Process -Id $CleanupPid -Timeout 120 -ErrorAction SilentlyContinue
@@ -19,8 +24,8 @@ if ($CleanupPid) {
     }
     $old = [IO.File]::ReadAllText($record) | ConvertFrom-Json
     if ($old.schema -cne 'yopo-windows-v1' -or $old.exe -ine (Join-Path $parent 'yopo.exe') -or
-        (Get-FileHash -LiteralPath $image).Hash -ine $old.exeSha256 -or
-        (Get-FileHash -LiteralPath $PSCommandPath).Hash -ine $old.managerSha256) { throw 'Invalid cleanup receipt.' }
+        (Get-YopoCleanupHash $image) -ine $old.exeSha256 -or
+        (Get-YopoCleanupHash $PSCommandPath) -ine $old.managerSha256) { throw 'Invalid cleanup receipt.' }
     [IO.File]::Delete($image)
     [IO.File]::Delete($record)
     [IO.File]::Delete($PSCommandPath)

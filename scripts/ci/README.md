@@ -4,7 +4,7 @@
 
 | 触发方式 | 可下载的 Actions 制品 |
 | --- | --- |
-| PR、分支推送 | Windows 构建报告和 `SHA256SUMS`，以及下述四个桌面构建 |
+| PR、分支推送 | Windows 构建报告和 `SHA256SUMS`，以及下述四个桌面构建。分支推送另附 `yopo-windows-store` |
 | 未受保护的版本标签 | Windows 构建报告和 `SHA256SUMS` |
 | 手动构建、受保护的版本标签 | 报告、四份扩展 ZIP、源码、审核源码、Windows 程序、商店配套包、便携包、内测安装器、英文素材 |
 | 手动勾选 `experimental_cli`、填写演练版本或推送受保护的版本标签 | 另有 Linux 与 macOS 桌面包，分别提供 x64 和 ARM64 |
@@ -12,6 +12,17 @@
 Actions 临时制品保留 14 天。受保护的新版本标签还会产生独立的 GitHub Release，公开附件不受 14 天期限约束。内测安装器和 Windows 程序均未签名。商店 ZIP 为提审输入，正式签名版由各商店分发。
 
 运行 `uv run --no-project python -m unittest discover -s scripts/ci -p "test_*.py"` 检查版本、附件、三家接口的模拟响应和重试保护。在 `main` 上手动运行工作流，填写 `rehearsal_tag` 可演练打包，不创建标签、Release 或商店提交。
+
+## 发布一键安装清单
+
+构建和商店提审都不会自动把任意提交推给已经安装的用户。`yopo update` 只接受维护者签过的官网清单。安装脚本通过 HTTPS 首次获取，用户可在执行前查看源码。SHA-256 校验与清单验签保护安装包，不能替代对初始脚本来源的信任，也不等同于平台代码签名或 Apple 公证。
+
+在待发布提交的干净检出中使用 GitHub CLI、Python 3.11+ 和 Windows PowerShell 7.4+。签名机仅在本地使用当前 Windows 账号通过 DPAPI 解封 `%LOCALAPPDATA%\YopoRelease\install-v1.dpapi`。备份此账号的加密环境和密钥文件，禁止将它们复制到仓库或构建产物。现有公钥见 `packaging/install-public.pem`。轮换公钥之前须先规划旧安装的升级途径，切勿用新密钥直接替换线上清单。
+
+1. 预览版用 `uv run --no-project python scripts/ci/collect_install.py --run <分支构建编号> --out work/candidate` 收集同一成功提交的五个包。正式版在最新正式标签的检出中将 `--run <分支构建编号>` 换为 `--latest`，从 Release 获取已校验的附件。临时目录每次都使用新路径。
+2. 核对提交、文件名、摘要和安装脚本。运行 `./scripts/ci/sign-install.ps1 -Source pages -PackageDir work/candidate -OutputDir work/signed -PreviousManifest <现有清单路径>`。首次发布省略最后一个参数，正式版用 `-Source github`。序号使用签名时的 UTC Unix 秒，安装器拒绝旧序号。需要回退时先复验兼容性，用新序号签署确认可用的构建。
+3. 预览包先发布到 `pages` 分支的 `downloads/desktop/<完整提交哈希>/`，只放五个归档。正式版使用固定的 Release 标签链接。确认可下载且 SHA-256 一致后，将两个 `scripts/install.*` 复制到网站根目录，把新清单放到 `install/manifest-v1.txt`。保持清单、Shell 引导脚本为 LF 无 BOM。不要覆盖旧版审核文件。
+4. 用 `curl -fsSL https://yopo.milly.me/install.sh | sh -s -- --verify-only` 检查 Unix 下载。在 Windows 将脚本下载到临时目录，审阅后用 `./install.ps1 -VerifyOnly` 检查。两者仅验签并校验下载，不写入安装路径。最后在临时用户环境验证安装、重装、诊断、升级、卸载和数据保留。
 
 ## 扩展源码重建
 
