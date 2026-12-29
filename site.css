@@ -11,4 +11,65 @@ h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.13}h1{font-size:clamp(40px,4.84vw,64p
 .info{padding:45px 6%;border-radius:24px;background:#edf9f6}.info p{margin:18px 0;max-width:800px}.info a{display:inline-block;color:#086452;font-weight:620;margin-right:20px}footer{gap:22px;padding:38px 0;color:var(--muted);font-size:14px}footer span{margin-right:auto}
 @media(max-width:870px){.hero,.guide{grid-template-columns:1fr;gap:42px;width:min(89%,610px);padding:52px 0 70px}.demo{transform:none}.hero .body{font-size:17px}.body{margin:17px 0 24px}.showcase{padding:52px 0}h1{font-size:clamp(38px,8.7vw,58px)}nav{gap:16px}.modes{gap:4px;margin:20px auto}.modes button{padding:7px 10px;font-size:14px}.preview{border-radius:9px}}
 @media(max-width:600px){header{padding:19px 0}header img{width:94px;height:auto}nav a:nth-child(1),nav a:nth-child(3){display:none}nav{font-size:14px;gap:12px}.bar{gap:5%;font-size:12px;padding:0 4%}.bar b,.bar span{gap:4px}.hero{padding:27px 0 58px}.modes{display:grid;grid-template-columns:1fr 1fr}.top{height:37px}.stage{padding-bottom:18px}.info{padding:32px 6%}.guide ol,.guide li{min-width:0}.guide li{padding-left:39px}.guide li:before{width:27px;height:27px;top:0}footer{flex-wrap:wrap;gap:12px}footer img{width:76px}footer span{font-size:12px}.meta{font-size:13px}.info a{margin-right:9px}.cta{font-size:15px}}
+
+/* Desktop installation */
+[hidden]{display:none!important}
+.intro,.guide>*,.downloads>*{min-width:0}
+.hero{padding:62px 0 88px}
+.tag{text-transform:uppercase}
+.systems,.command,.install-links,.manual-head{display:flex;align-items:center}
+.systems{gap:6px;margin-bottom:10px}
+.systems button{font-size:14px;font-weight:600;padding:7px 14px;border-radius:10px;color:var(--muted)}
+.systems button:hover{background:#faf9ff}
+.systems button[aria-pressed=true]{color:#5631bf;background:#eee9ff}
+#shell{font-size:13px;color:var(--muted);margin-left:auto;padding-right:4px}
+.command{gap:9px;background:var(--ink);color:white;border-radius:14px;justify-content:space-between;padding:9px 9px 9px 16px;box-shadow:0 6px 16px #5430c119}
+#command{background:transparent;color:#fff;padding:0;margin:0;user-select:all;white-space:pre-wrap;font-size:clamp(13px,1.06vw,14px);min-width:0}
+#copy{flex:none;justify-content:center;gap:6px;min-width:84px;padding:10px 11px;font-size:14px;border-radius:9px;background:#714ae5}
+#copy:hover{background:#6139d6}
+#copy.copied{background:#116a58}
+#copy.copied g,#copy:not(.copied) svg>path{display:none}
+.install-links{flex-wrap:wrap;gap:4px 20px;font-size:14px;font-weight:570;margin-top:15px}
+#platformNote{margin-top:7px}
+.commands dl{display:grid;grid-template-columns:auto 1fr;gap:12px 16px;align-items:baseline}
+.commands dt{font:14px/1.6 Consolas,monospace}
+.commands dd{margin:0;color:var(--muted);font-size:14px}
+.store{display:inline-block;font-weight:630;margin-bottom:6px}
+#setup,#manual{scroll-margin-top:32px}
+.downloads{border-top:1px solid var(--line);padding:60px 0 80px}
+.manual-head{justify-content:space-between;gap:14px;flex-wrap:wrap}
+.packages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:24px 0}
+.packages>div{border-radius:16px;background:var(--tint);padding:24px}
+.packages a{display:inline-block;font-weight:600;margin-right:20px;padding:4px 0}
+.legacy>.cta{margin-top:20px}
+.legacy h3{margin-top:24px}
+.legacy details{border:0;padding:6px 0}
+.downloads code{max-width:800px}
+@media(max-width:870px){
+  .hero{padding:40px 0 70px}.downloads{width:min(89%,610px);padding:44px 0 58px}
+  .packages{grid-template-columns:1fr;gap:10px}.packages>div{padding:18px 20px}.packages h3{margin-bottom:4px}.packages .fine{margin-top:6px}
+}
+@media(max-width:600px){
+  .hero{padding:22px 0 55px}
+  .systems{gap:1px}.systems button{font-size:13px;padding:7px 10px}
+  #shell{font-size:12px}
+  .command{gap:7px;padding:10px 9px 10px 13px}
+  #copy{min-width:0;padding:10px}
+  .install-links{gap:4px 14px;font-size:13px}
+  #platformNote{font-size:13px}
+  .commands dl{gap:9px 12px}
+}
+@media(max-width:420px){
+  #copyText{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #command{font-size:12px;line-height:1.7}
+  .systems button{padding:7px}.systems{gap:2px}
+  .install-links{justify-content:space-between;gap:4px 7px}
+  :lang(zh) h1{font-size:clamp(32px,10.2vw,40px)}
+}
+@media(max-width:350px){
+  #shell{font-size:11px;padding:0}
+  .systems button{padding:7px 5px}
+  .install-links{justify-content:flex-start;column-gap:12px}
+  header img{width:78px}nav{gap:9px;font-size:13px}select{font-size:13px}
+}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*{transition:none!important}}

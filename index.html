@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; base-uri 'self'; object-src 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Switch between work and home on your browser’s bookmarks bar. Get the Yopo desktop companion for Windows x64, setup instructions and privacy information.">
+<meta name="description" content="Switch between work and home on your browser’s bookmarks bar. Get the Yopo desktop companion for Windows, macOS or Linux, setup instructions and privacy information.">
 <title>Yopo · Bookmark spaces</title>
 <link rel="icon" href="assets/pip.svg" type="image/svg+xml">
-<link rel="stylesheet" href="site.css">
-<script src="site.js" defer></script>
+<link rel="stylesheet" href="site.css?v=install-1">
+<script src="site.js?v=install-1" defer></script>
 </head>
 <body>
 <header class="wrap"><a href="./" aria-label="Yopo"><img src="assets/yopo.svg" alt="Yopo" width="124" height="35"></a>
@@ -17,11 +17,27 @@
 <main>
 <section class="wrap hero">
 <div class="intro">
-<p class="tag">YOPO &nbsp; / &nbsp; WINDOWS x64</p>
+<p class="tag">YOPO &nbsp; / &nbsp; <span data-t="preview">Desktop preview</span></p>
 <h1><span data-t="lead">Your bookmarks,</span> <em data-t="focus">in the right space.</em></h1>
 <p class="body" data-t="intro">Switch your browser’s bookmarks bar from work to home. Keep everyday links in both, with your own folders in the order you chose.</p>
-<a class="cta" href="#setup"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-t="get">Get Yopo for Windows</span></a>
-<p class="fine" data-t="requires">Requires the desktop app for Windows x64 and a browser extension.</p>
+<div id="install">
+<div class="systems" role="group" aria-label="Operating system">
+<button data-os="windows" aria-pressed="true">Windows</button>
+<button data-os="macos" aria-pressed="false">macOS</button>
+<button data-os="linux" aria-pressed="false">Linux</button>
+<span id="shell">PowerShell</span>
+</div>
+<div class="command">
+<code id="command" dir="ltr">irm https://yopo.milly.me/install.ps1 | iex</code>
+<button type="button" id="copy" class="cta">
+<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></g><path d="M4 13l5 5L20 6"/></svg>
+<span id="copyText" aria-live="polite" data-t="copy">Copy</span></button>
+</div>
+<p class="fine" id="copyHelp" role="status" hidden data-t="copyHelp">Select the command and copy it manually.</p>
+<div class="install-links"><a id="script" href="https://yopo.milly.me/install.ps1" target="_blank" rel="noopener" data-t="review">Review script ↗</a>
+<a href="#manual" data-t="manual">Manual download</a><a href="#setup" data-t="connect">Connect a browser</a></div>
+<p class="fine" id="platformNote"></p>
+</div>
 </div>
 <div class="demo" id="demo">
 <div class="top"><i></i><i></i><i></i><small>yopo</small></div>
@@ -46,21 +62,60 @@
 </div>
 </section>
 <section class="wrap guide" id="setup">
-<div><p class="tag">WINDOWS &nbsp; / &nbsp; x64</p><h2 data-t="setupTitle">Connect your browser</h2>
-<p class="body" data-t="one">One desktop app serves all your browsers. Your library stays on this computer unless you turn on sync.</p>
+<div>
+<p class="tag" data-t="preview">Desktop preview</p>
+<h2 data-t="setupTitle">Connect your browser</h2>
+<p class="body" data-t="one">One command installs Yopo, registers Chrome, Edge and Firefox, and opens your local library. You only need an extension to manage your browser’s bookmarks bar.</p>
+<details class="commands">
+<summary data-t="commands">Manage the desktop app</summary>
+<dl>
+<dt>yopo doctor</dt><dd data-t="doctor">Check your setup</dd>
+<dt>yopo start</dt><dd data-t="start">Start the service</dd>
+<dt>yopo restart</dt><dd data-t="restart">Restart the service</dd>
+<dt>yopo update</dt><dd data-t="update">Update the app</dd>
+<dt>yopo uninstall</dt><dd data-t="uninstall">Remove the app, keeping bookmarks and settings</dd>
+</dl>
+<p class="fine" data-t="path">Use a new terminal. If yopo is missing on macOS or Linux, try ~/.local/bin/yopo.</p>
+</details>
+</div>
+<ol>
+<li><h3 data-t="first">Back up your bookmarks</h3><p data-t="backup">Export your browser bookmarks. If you already use Yopo, finish syncing, export a migration backup and pause the old extension. Never run two copies on one bookmark tree.</p></li>
+<li><h3 data-t="second">Install the store extension</h3>
+<a class="store" href="https://chromewebstore.google.com/detail/yopo/amgcoppimcnphahjpmimgonlleiflgdk" data-t="chrome">Get Yopo for Chrome 134+ ↗</a>
+<p data-t="stores">Edge 134+ and Firefox 140+ are under review. Extensions are distributed separately from the desktop app.</p></li>
+<li><h3 data-t="fourth">Choose what to manage</h3><p data-t="enable">Open the extension, check the connection and preview your bookmarks. Try one test folder first. Confirm the backup before enabling spaces. If an earlier registration conflicts, stop and contact support.</p></li>
+</ol></section>
+<section class="wrap downloads" id="manual">
+<div class="manual-head"><h2 data-t="manualTitle">Download the desktop preview</h2>
+<a class="meta" href="https://yopo.milly.me/install/manifest-v1.txt" data-t="checksums">Signed SHA-256 list ↗</a></div>
+<p class="fine" data-t="verify">The one-line installer verifies the signed release list and the download. For manual downloads, compare the SHA-256 hash before opening.</p>
+<p class="fine" id="unavailable" data-t="unavailable" hidden>Download list unavailable. Please try again later.</p>
+<div class="packages" hidden id="packages">
+<div><h3>Windows</h3><a data-target="windows-x64" download>x64 (.zip) ↓</a>
+<p class="fine" data-t="winManual">Unsigned. Extract to a permanent folder and open yopo.exe.</p></div>
+<div><h3>macOS</h3><a data-target="macos-arm64" download>Apple silicon ↓</a><a data-target="macos-x64" download>Intel ↓</a>
+<p class="fine" data-t="macManual">Ad hoc signature only. Not notarized by Apple.</p></div>
+<div><h3>Linux</h3><a data-target="linux-x64" download>x64 ↓</a><a data-target="linux-arm64" download>ARM64 ↓</a>
+<p class="fine" data-t="linuxManual">Cloud sync needs an unlocked Secret Service.</p></div>
+</div>
+<details><summary data-t="manualGuide">Set up a manual download</summary>
+<p class="fine" data-t="unixGuide">macOS and Linux · Extract the .tar.gz, open a terminal in that folder and run ./install.sh followed by ~/.local/bin/yopo open.</p>
+<p class="fine" data-t="winGuide">Windows · In the folder with yopo.exe, open PowerShell. Register the browser you use with the command below. Replace Chrome with Edge or Firefox as needed.</p>
+<code>.\scripts\register-host.ps1 -Browser Chrome -Store</code>
+</details>
+<details class="legacy" id="legacy"><summary data-t="legacy">Windows x64 stable release and 0.9.0 setup</summary>
 <a class="cta" href="https://github.com/millylee/yopo/releases/latest/download/Yopo-Windows-x64-Store.zip" data-t="zip">Download latest release (.zip)</a>
 <p class="fine" data-t="unsigned">Windows x64 · Unsigned portable app</p>
 <a href="https://github.com/millylee/yopo/releases/latest/download/SHA256SUMS" class="meta">SHA-256</a> · <a class="meta" href="https://github.com/millylee/yopo/releases" data-t="history">All releases</a> · <a class="meta" href="LICENSE" data-t="license">License</a>
-<p class="fine"><a class="meta" href="downloads/Yopo-0.9.0-Windows-x64-Store.zip" download data-t="original">Original 0.9.0 ZIP</a> · <a class="meta" href="downloads/SHA256SUMS.txt">0.9.0 SHA-256</a> · <a class="meta" href="downloads/README.txt" data-t="guide">Setup guide</a></p></div>
-<ol>
-<li><h3 data-t="first">Back up your bookmarks</h3><p data-t="backup">Export your browser bookmarks. If you already use Yopo, finish syncing, export a migration backup and pause the old extension. Never run two copies on one bookmark tree.</p></li>
-<li><h3 data-t="second">Install the store extension</h3><p data-t="stores">Public store links are pending. If you already have the store extension, continue below. The desktop download does not install the extension.</p></li>
-<li><h3 data-t="third">Register the desktop app</h3><p data-t="register">Extract the ZIP to a permanent folder. In PowerShell, open the folder containing yopo.exe. Review the script and run the command for your browser. These commands use the official store IDs. They do not apply to unpacked extensions.</p>
+<p class="fine"><a class="meta" href="downloads/Yopo-0.9.0-Windows-x64-Store.zip" download data-t="original">Original 0.9.0 ZIP</a> · <a class="meta" href="downloads/SHA256SUMS.txt">0.9.0 SHA-256</a> · <a class="meta" href="downloads/README.txt" data-t="guide">Setup guide</a></p>
+<h3 data-t="third">Register the 0.9.0 desktop app</h3>
+<p class="fine" data-t="register">Extract the ZIP to a permanent folder. In PowerShell, open the folder containing yopo.exe. Review the script and run the command for your browser. These commands use the official store IDs. They do not apply to unpacked extensions.</p>
 <details open><summary>Chrome 134+</summary><code>.\scripts\register-host.ps1 -Browser Chrome -ExtensionId amgcoppimcnphahjpmimgonlleiflgdk</code></details>
 <details><summary>Microsoft Edge 134+</summary><code>.\scripts\register-host.ps1 -Browser Edge -ExtensionId boekofglnhkncggdoiockcnokmbdfeci</code></details>
-<details><summary>Firefox 140+</summary><code>.\scripts\register-host.ps1 -Browser Firefox</code></details></li>
-<li><h3 data-t="fourth">Choose what to manage</h3><p data-t="enable">Start yopo.exe. Open the extension, test the connection and preview your bookmarks. Select folders and confirm the backup before enabling spaces. If registration conflicts with a previous setup, stop and contact support.</p></li>
-</ol></section>
+<details><summary>Firefox 140+</summary><code>.\scripts\register-host.ps1 -Browser Firefox</code></details>
+<p class="fine" data-t="legacyOpen">Start yopo.exe, then check the connection and preview your bookmarks in the extension before enabling spaces.</p>
+</details>
+</section>
 <section id="privacy" class="wrap info">
 <h2 data-t="privacy">Privacy</h2>
 <p data-t="data">Local backups can include unselected bookmarks. Optional WebDAV or S3 sync includes full URLs. Your browser’s own sync may also copy changes. Read the policy for your browser.</p>
