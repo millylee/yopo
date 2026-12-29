@@ -8,6 +8,8 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, mkdirSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
+// Unix integration runs opt in only with an isolated test keychain or Secret Service.
+const testCredentials = process.platform === 'win32' || process.env.YOPO_TEST_KEYRING === '1'
 const exe = process.env.YOPO_EXE || resolve('target/debug', process.platform === 'win32' ? 'yopo.exe' : 'yopo')
 function profile(t, executable=exe) {
   const dir = mkdtempSync(join(tmpdir(),'yopo-test-'))
@@ -37,8 +39,8 @@ function profile(t, executable=exe) {
   }
   return {
     get base(){return base},dir,stop,request,
-    async start(){
-      child=spawn(executable,['serve'],{env,windowsHide:true})
+    async start(overrides={}){
+      child=spawn(executable,['serve'],{env:{...env,...overrides},windowsHide:true})
       const ready=await new Promise((ok,no)=>{
         child.stdout.once('data',d=>ok(String(d)))
         child.stderr.once('data',d=>no(Error(String(d))))
@@ -140,6 +142,9 @@ test('local API, atomic tree edits, recovery, optimistic merge and replay',async
   await a.start()
   assert.equal((await fetch(a.base+'/api/state')).status,403)
   assert.equal((await fetch(a.base+'/api/state',{headers:{'X-Yopo':1,Origin:'https://unrelated.example'}})).ok,false)
+  assert.equal((await fetch(a.base+'/api/command',{method:'POST',
+    headers:{'X-Yopo':'1','Content-Type':'application/json',Origin:'null'},
+    body:JSON.stringify({action:'snapshot'})})).ok,false)
   assert.match(await(await fetch(a.base)).text(),/Yopo/)
   const parent={...bookmark('folder'),type:'folder',url:''}
   const child={...bookmark('child'),parentId:parent.id}
@@ -245,7 +250,7 @@ async function mockStorage(t){
 }
 
 for(const kind of ['webdav','s3']){
-  test(kind+' two local daemons, conditional sync, conflicts and protected credentials',{skip:process.platform!=='win32'},async t=>{
+  test(kind+' two local daemons, conditional sync, conflicts and protected credentials',{skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), b=profile(t)
     const password='local-fixture-secret'
@@ -286,7 +291,7 @@ for(const kind of ['webdav','s3']){
   })
 }
 
-test('first-contact conflict cannot overwrite a vanished object',{skip:process.platform!=='win32'},async t=>{
+test('first-contact conflict cannot overwrite a vanished object',{skip:!testCredentials},async t=>{
   const {url,files}=await mockStorage(t)
   const a=profile(t)
   await a.start()
@@ -320,8 +325,45 @@ function readLibrary(files,kind='webdav'){
   return library.spaces
 }
 
+test('missing Linux D-Bus preserves protected credentials and offline edits until sync resumes',
+  {skip:process.platform!=='linux'||!testCredentials},async t=>{
+    const {DatabaseSync}=await import('node:sqlite')
+    const {url,files}=await mockStorage(t)
+    const a=profile(t), config=defaultConfig('webdav',url)
+    const update={...config,username:'other',password:crypto.randomUUID()}
+    function stored(){
+      const path=join(a.dir,'yopo.db')
+      for(const name of [path,path+'-wal']){
+        const bytes=readFileSync(name)
+        for(const password of [config.password,update.password])assert(!bytes.includes(password))
+      }
+      const db=new DatabaseSync(path,{readOnly:true})
+      try{return db.prepare('SELECT username,secret FROM default_sync').get()}
+      finally{db.close()}
+    }
+    await a.start()
+    await a.send(config)
+    await a.send(syncDefault)
+    const before=stored()
+    await a.stop()
+    await a.start({DBUS_SESSION_BUS_ADDRESS:'unix:path='+join(a.dir,'missing-bus')})
+    for(const command of [syncDefault,update]){
+      const result=await a.request(command)
+      assert.equal(result.ok,false)
+      assert.match(result.error,/Secret Service/)
+    }
+    const local=bookmark('offline')
+    await a.send(batch(change(local)))
+    assert.deepEqual((await a.send()).nodes,[local])
+    assert.deepEqual(stored(),before)
+    await a.stop()
+    await a.start()
+    await a.send(syncDefault)
+    assert.deepEqual(readLibrary(files).work.nodes.offline,local)
+  })
+
 test('bookmark userinfo survives native transfer, restart and WebDAV sync, without relaxing endpoint rules',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), b=profile(t)
     const config=defaultConfig('webdav',url)
@@ -349,7 +391,7 @@ test('bookmark userinfo survives native transfer, restart and WebDAV sync, witho
   })
 
 test('only a shared library with public upgrades to v2 and fences out v1 writers',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t),config=defaultConfig('webdav',url)
     await a.start()
@@ -381,7 +423,7 @@ test('only a shared library with public upgrades to v2 and fences out v1 writers
   })
 
 test('move followed by deletion cannot bypass offline bulk removal limits',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
     const all=Array.from({length:10},(_,i)=>bookmark('keep'+i))
@@ -413,7 +455,7 @@ test('move followed by deletion cannot bypass offline bulk removal limits',
 
 for(const kind of ['webdav','s3']){
   test(kind+' shared library moves a full tree in both directions by stable ID',
-    {skip:process.platform!=='win32'},async t=>{
+    {skip:!testCredentials},async t=>{
       const {url,files}=await mockStorage(t)
       const a=profile(t), b=profile(t), config=defaultConfig(kind,url)
       // A pre-upgrade library with no public space should be adopted intact.
@@ -456,7 +498,7 @@ for(const kind of ['webdav','s3']){
 }
 
 test('a concurrent transfer and edit cannot overwrite either version or split the tree',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
     const original=bookmark('book')
@@ -489,7 +531,7 @@ function newPublicTree(prefix,parentId=null,reverse=false){
 }
 
 test('independent public imports with different IDs and the same ordered subtree require review',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
     const parent={...bookmark('same-parent','public'),type:'folder',url:''}
@@ -523,7 +565,7 @@ test('independent public imports with different IDs and the same ordered subtree
   })
 
 test('one-sided repeats, identical subtrees in different folders, and different orders remain distinct',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url}=await mockStorage(t)
     const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
     const folder={...bookmark('first','public'),type:'folder',url:''}
@@ -549,7 +591,7 @@ test('one-sided repeats, identical subtrees in different folders, and different 
 
 for(const interveningEdit of [false,true]){
   test('lost WebDAV PUT response after transfer: '+(interveningEdit?'different remote bytes stay protected':'a verified receipt survives restart'),
-    {skip:process.platform!=='win32'},async t=>{
+    {skip:!testCredentials},async t=>{
       const {url,files,dropReply}=await mockStorage(t)
       const a=profile(t), config=defaultConfig('webdav',url)
       const original=bookmark('stable')
@@ -593,7 +635,7 @@ for(const interveningEdit of [false,true]){
 }
 
 test('a newly imported parent, retained trash and independent simultaneous moves converge',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
     const old={...bookmark('old'),type:'folder',url:''}
@@ -621,7 +663,7 @@ test('a newly imported parent, retained trash and independent simultaneous moves
   })
 
 test('transfers respect local-only and independent storage boundaries',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t)
     await a.start()
@@ -644,7 +686,7 @@ test('transfers respect local-only and independent storage boundaries',
   })
 
 test('a legacy remote public ID cannot opt an existing private collection into public bookmarks',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t)
     const previous={schema:1,space:{id:'public',name:'公共空间'},nodes:{old:bookmark('old','public')}}
@@ -657,7 +699,7 @@ test('a legacy remote public ID cannot opt an existing private collection into p
     assert.deepEqual(files.get(libraryPath('webdav')),file)
   })
 
-test('a conflicting workspace does not block the rest of the library', {skip:process.platform!=='win32'},async t=>{
+test('a conflicting workspace does not block the rest of the library', {skip:!testCredentials},async t=>{
   const {url,files}=await mockStorage(t)
   const a=profile(t), b=profile(t), config=defaultConfig('webdav',url)
   const base=bookmark('shared')
@@ -688,7 +730,7 @@ test('a conflicting workspace does not block the rest of the library', {skip:pro
 
 for(const kind of ['webdav','s3']){
   test(kind+' default store shares one library, discovers new spaces and keeps local changes private',
-    {skip:process.platform!=='win32'},async t=>{
+    {skip:!testCredentials},async t=>{
       const {url,files}=await mockStorage(t)
       const a=profile(t), b=profile(t), config=defaultConfig(kind,url)
       const space={id:'research',name:'资料库'}
@@ -746,7 +788,7 @@ for(const kind of ['webdav','s3']){
 }
 
 test('default settings preserve custom file and local-only overrides across restart, disable and revert',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t), config=defaultConfig('webdav',url)
     await a.start()
@@ -799,7 +841,7 @@ test('default settings preserve custom file and local-only overrides across rest
   })
 
 test('saving a default directory automatically syncs a new inherited space without a manual command',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t)
     await a.start()
@@ -939,7 +981,7 @@ test('retention prunes only recognized switch backups, retains receipts and forb
 })
 
 test('item-level review preserves both backups, rejects partial, stale and inconsistent selections',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
     await a.start()
@@ -983,7 +1025,7 @@ test('item-level review preserves both backups, rejects partial, stale and incon
 
 for(const kind of ['webdav','s3']){
   test(kind+' detaching is non-destructive; cleanup requires matching cloud copy, token and opt-in',
-    {skip:process.platform!=='win32'},async t=>{
+    {skip:!testCredentials},async t=>{
       const {url,files}=await mockStorage(t)
       const a=profile(t),config=defaultConfig(kind,url)
       await a.start()
@@ -1112,7 +1154,7 @@ test('workspace appearance, precise ordering and reversible archiving preserve m
 })
 
 test('appearance stays local, archived content keeps syncing and simultaneous renames can be reviewed separately',
-  {skip:process.platform!=='win32'},async t=>{
+  {skip:!testCredentials},async t=>{
     const {url,files}=await mockStorage(t)
     const a=profile(t),b=profile(t),config=defaultConfig('webdav',url)
     const before=bookmark('team-site')

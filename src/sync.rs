@@ -5,9 +5,16 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 #[cfg(windows)]
-fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+fn protect(
+    _db: &rusqlite::Connection,
+    _target: Option<&str>,
+    cfg: &remote::RemoteConfig,
+    encrypted: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
+    let encrypt = encrypted.is_none();
+    let bytes = encrypted.unwrap_or(cfg.password.as_bytes());
     let input = CRYPT_INTEGER_BLOB {
         cbData: bytes.len().try_into()?,
         pbData: bytes.as_ptr().cast_mut(),
@@ -46,9 +53,19 @@ fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
     }
 }
 
-#[cfg(not(windows))]
-fn protect(_bytes: &[u8], _encrypt: bool) -> Result<Vec<u8>> {
-    bail!("暂仅在 Windows 上启用凭据保护与远端配置")
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod secrets;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use secrets::protect;
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn protect(
+    _db: &rusqlite::Connection,
+    _target: Option<&str>,
+    _cfg: &remote::RemoteConfig,
+    _encrypted: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    bail!("当前系统不支持凭据保护，无法使用远端配置")
 }
 
 mod review;

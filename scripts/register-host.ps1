@@ -33,7 +33,12 @@ param(
     [string]$Executable,
 
     [Parameter(Mandatory = $true, ParameterSetName = 'Unregister')]
-    [switch]$Unregister
+    [switch]$Unregister,
+
+    # The installer needs the same ownership checks as register/unregister
+    # before it changes any files or adds a store ID to a development host.
+    [Parameter(Mandatory = $true, ParameterSetName = 'Inspect')]
+    [switch]$Inspect
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -184,6 +189,19 @@ if ($exists) {
     } else {
         $registered = @($ExtensionId)
     }
+}
+
+if ($Inspect) {
+    if (-not $exists -and (Test-Path -LiteralPath $manifest)) {
+        throw "Refusing to overwrite an existing file: $manifest"
+    }
+    [pscustomobject]@{
+        Browser = $browserName
+        Path = $(if ($exists) { $current.path })
+        StoreRegistered = $exists -and $storeId -cin $registered
+        HasDevelopmentId = $exists -and ($registered.Count -gt 1 -or $storeId -cnotin $registered)
+    }
+    return
 }
 
 if ($Unregister) {

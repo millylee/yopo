@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icon } from '@yopo/ui'
 import type { NavigationMeta, NavPin } from '@yopo/protocol'
 import { Banner, Logo, useSearchShortcut } from './Shell'
+import { Settings } from './Settings'
 import { SpaceMark } from './Spaces'
 import { Empty, More } from './common'
 import { t, spaceLabel } from './i18n'
@@ -100,6 +101,7 @@ export function Navigator({ dark, toggleTheme }: { dark: boolean; toggleTheme():
           onClick={() => visit(space ? 'space' : 'all', space?.id, folder?.id)}>
           <Icon name="space"/><span>{t("管理书签")}</span>
         </Button>
+        <Settings dark={dark} toggleTheme={toggleTheme}/>
         <Button className="theme tool" onClick={toggleTheme} title={theme} aria-label={theme}><Icon name={dark ? 'sun' : 'moon'}/></Button>
         <Button className="add primary" data-act="add" aria-label={t("添加书签")} disabled={!!connectionError}
           onClick={() => add('bookmark')}><Icon name="plus"/><span>{t("添加书签")}</span></Button>

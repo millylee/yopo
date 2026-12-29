@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+// Unix integration runs opt in only with an isolated test keychain or Secret Service.
+const testCredentials = process.platform === 'win32' || process.env.YOPO_TEST_KEYRING === '1'
 const exe = process.env.YOPO_EXE || resolve('target/debug', process.platform === 'win32' ? 'yopo.exe' : 'yopo')
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const apply = (...changes) => ({ action:'apply', clientId:'nav', id:crypto.randomUUID(), changes })
@@ -258,7 +260,7 @@ test('archive previews bind the exact options and scope and retain unchecked scr
   assert(!(await a.meta()).items.some(x=>x.id==='one'))
 })
 
-for (const kind of ['webdav','s3']) test(kind+' explicit navigation backup uses a separate conditional object', {skip:process.platform!=='win32'},async t=>{
+for (const kind of ['webdav','s3']) test(kind+' explicit navigation backup uses a separate conditional object', {skip:!testCredentials},async t=>{
   const files=new Map()
   let version=0, reject=false
   const srv=createServer(async(req,res)=>{

@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from artifacts import check, check_archive
 from release_version import Release
+from unix_bundle import TARGETS, bundle_name
 
 REPO = "millylee/yopo"
 GECKO = "yopo@local.yopo.app"
@@ -25,7 +26,27 @@ def sha(file):
 def public_files(v):
     return [COMPANION, f"Yopo-Setup-{v}-windows-x64.exe", *(
         f"yopo-{v}-{target}.zip" for target in (
-            "chrome-mv3", "firefox-mv3", "windows-x64", "amo-source", "source", "store-en"))]
+            "chrome-mv3", "firefox-mv3", "windows-x64", "amo-source", "source", "store-en")),
+            *(bundle_name(v, target) for target in TARGETS)]
+
+
+def collect_desktop(directory, rel, head, report):
+    """Read the reports as data only. Never extract or execute a build in a release job."""
+    for target in TARGETS:
+        folder = directory.parent / "unix" / f"yopo-unix-{target}"
+        name = bundle_name(rel.version, target)
+        source = folder / name
+        info = json.loads((folder / "report.json").read_bytes())
+        check((info["tag"], info["commit"], info["version"]) == (rel.tag, head, rel.version),
+              f"Wrong build identity for {target}")
+        check(list(info["files"]) == [name] and not source.is_symlink() and source.is_file(),
+              f"Expected one desktop archive for {target}")
+        check(source.stat().st_size > 0 and
+              info["files"][name] == {"bytes": source.stat().st_size, "sha256": sha(source)},
+              f"Corrupt desktop archive for {target}")
+        with source.open("rb") as reader, (directory / name).open("xb") as writer:
+            shutil.copyfileobj(reader, writer)
+        report["files"][name] = info["files"][name]
 
 
 def validate_package(path, version, firefox):
@@ -46,6 +67,7 @@ def prepare(directory, rel, head):
     report = json.loads((directory / "report.json").read_bytes())
     check(report["tag"] == rel.tag and report["commit"] == head and report["version"] == rel.version,
           "Tag, commit or version mismatch in build report")
+    collect_desktop(directory, rel, head, report)
     names = public_files(rel.version)
     for name in names:
         data = report["files"][name]
@@ -139,6 +161,8 @@ def notes(rel):
             f"[{COMPANION}](https://github.com/{REPO}/releases/download/{rel.tag}/{COMPANION})\n\n"
             "解压后按[安装指南](https://yopo.milly.me/#setup)注册，使用前先备份书签。"
             "Windows 程序未签名。Yopo-Setup 为固定内测 ID 的预览安装器，商店用户请使用上面的 ZIP。\n\n"
+            "macOS 和 Linux 可下载与处理器匹配的 tar.gz。解压后阅读 README.txt，运行 ./install.sh。"
+            "macOS 应用仅作临时签名，未经 Apple 公证。Linux 远端同步需已解锁的 Secret Service。\n\n"
             f"扩展及程序内部版本为 {rel.version}。附 Firefox 审核源码、英文素材、构建清单与 SHA256SUMS。")
 
 

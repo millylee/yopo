@@ -32,6 +32,9 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
       body: command ? JSON.stringify(command) : undefined,
       cache: 'no-store',
       mode: 'same-origin',
+      // Firefox and WebKit otherwise send Origin: null on local POSTs when
+      // the document suppresses referrers. Keep the daemon's origin check intact.
+      referrerPolicy: command ? 'same-origin' : 'no-referrer',
       redirect: 'error',
       signal: AbortSignal.timeout(command ? 120000 : 10000),
     }

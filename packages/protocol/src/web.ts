@@ -30,6 +30,7 @@ export interface SnapshotInfo {
 }
 
 export interface WebState {
+  daemonVersion?: string
   navigationVersion?: number
   navigationTransferVersion?: number
   navigationRevision?: number

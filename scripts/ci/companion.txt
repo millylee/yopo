@@ -6,10 +6,11 @@ before enabling any integration. To migrate from another extension ID, finish
 syncing and export a migration backup, then pause and disable the old copy.
 Do not let two extensions manage the same browser profile simultaneously.
 
-Extract the entire ZIP to a permanent folder. Open PowerShell in the folder
-containing yopo.exe. Review the script, then run the command for each browser
-you want to connect. Use your normal Windows account. The three browsers can
-share this one executable.
+For managed installation and updates, read https://yopo.milly.me/#setup.
+The online installer verifies a signed manifest, downloads a matching package,
+and registers Chrome, Edge and Firefox for your user. The commands below are
+only for a manual installation. Extract the ZIP to a permanent folder, open
+PowerShell next to yopo.exe and review the scripts before running them.
 
   .\scripts\register-host.ps1 -Browser Chrome -Store
   .\scripts\register-host.ps1 -Browser Edge -Store
