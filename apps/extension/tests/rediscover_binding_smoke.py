@@ -2,13 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.50"]
 # ///
-"""Two extension IDs, native switch backups and independent additions on each side.
+"""Store handoff and same-ID reinstallation with independent additions on each side.
 
 This uses an isolated Chromium tree and a disposable daemon. The relay hosts
-Native Messaging in the test process, never in the user's registration.
+Native Messaging in the test process, never in the user's registration. Set
+YOPO_PRIOR_EXTENSION to a prior unpacked build to test a cross-version handoff.
 """
 
-import shutil
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -26,9 +27,9 @@ def state(host):
     return result
 
 
-def add_remote(host, parent):
+def add_remote(host, parent, title="FromYopo", slug="daemon"):
     item = dict(type="bookmark", spaceId="work", parentId=parent, id=str(uuid4()),
-                title="FromYopo", url="https://example.org/daemon", sort=90000, deletedAt=None)
+                title=title, url="https://example.org/" + slug, sort=90000, deletedAt=None)
     result = host({"action": "apply", "id": str(uuid4()), "clientId": "review",
                    "changes": [{"before": None, "after": item}]})
     assert result["status"] == "committed"
@@ -62,10 +63,29 @@ def attach_relay(page, host):
     })""")
 
 
-def exercise(work):
-    source = isolated_copy(work)
-    replacement = work / "replacement"
-    shutil.copytree(source, replacement)
+def uninstall_test_copy(old):
+    # Only this temporary extension can uninstall itself. Require its own page
+    # and an unprivileged test manifest. Never invoke another extension by ID.
+    assert old.popup.url == old.origin + "/popup.html"
+    old.popup.evaluate("""() => {
+      if (chrome.runtime.getManifest().permissions.includes('nativeMessaging')) throw Error('Host enabled')
+      const button = document.createElement('button')
+      button.id = 'uninstall-test-extension'
+      button.onclick = () => chrome.management.uninstallSelf()
+      document.body.appendChild(button)
+    }""")
+    with old.popup.expect_event("close"):
+        old.popup.locator("#uninstall-test-extension").click(no_wait_after=True)
+    deadline = time.monotonic() + 8
+    while old.context.service_workers:
+        assert time.monotonic() < deadline, "The old background worker is still active"
+        old.context.pages[0].wait_for_timeout(100)
+
+
+def exercise(work, reinstall):
+    prior = os.environ.get("YOPO_PRIOR_EXTENSION")
+    source = isolated_copy(work, Path(prior).resolve()) if prior and not reinstall else isolated_copy(work)
+    replacement = source if reinstall else isolated_copy(work / "replacement")
     user_data = work / "profile"
     with daemon(work) as host, sync_playwright() as pw:
         with profile(pw, user_data, source, host) as old:
@@ -96,7 +116,9 @@ def exercise(work):
             before = tree(old.popup)
             saved = state(host)
             assert not any(n["title"] in {"Private", "NotForUpload", "FromChrome"} for n in saved["nodes"])
-        with target_browser(pw, user_data, replacement, host, origin) as (popup, manager):
+            if reinstall:
+                uninstall_test_copy(old)
+        with target_browser(pw, user_data, replacement, host, origin, same_id=reinstall) as (popup, manager):
             assert tree(manager) == before
             expect(popup.locator("#unbound-recovery")).to_be_visible()
             manager.locator("#discover-binding").click()
@@ -121,6 +143,25 @@ def exercise(work):
             new = popup.context.new_page()
             new.goto(manager.url.rsplit("/", 1)[0] + "/popup.html")
             expect(new.locator("#pause")).to_have_text("继续")
+            if reinstall:
+                # A second device saved the same URL after the original preview.
+                # The extension must not upload a second copy or silently adopt it.
+                extra = add_remote(host, None, "FromChrome", "FromChrome")
+                changed = state(host)
+                new.locator("#pause").click()
+                expect(new.locator("#error")).to_be_visible()
+                expect(new.locator("#pause")).to_have_text("继续")
+                assert tree(manager) == before and state(host)["revision"] == changed["revision"]
+                manager.locator("#refresh").click()
+                manager.locator("#discover-binding").click()
+                expect(manager.locator("#binding-reused")).to_contain_text("FromChrome")
+                expect(manager.locator("#accept")).not_to_be_checked()
+                expect(manager.locator("#old-disabled")).not_to_be_checked()
+                manager.locator("#accept").check()
+                manager.locator("#old-disabled").check()
+                manager.locator("#apply").click()
+                expect(manager.locator("#notice")).to_be_visible()
+                assert tree(manager) == before and state(host)["revision"] == changed["revision"]
             new.locator("#pause").click()
             expect(new.locator("#pause")).to_have_text("暂停")
             expect(new.locator("#error")).to_be_hidden()
@@ -132,6 +173,8 @@ def exercise(work):
             assert len(synced["nodes"]) == len(saved["nodes"]) + 1
             assert all(n in synced["nodes"] for n in saved["nodes"])
             assert sum(n["title"] == "FromChrome" and n["spaceId"] == "work" for n in synced["nodes"]) == 1
+            if reinstall:
+                assert extra in synced["nodes"] and synced["revision"] == changed["revision"]
             new.locator("#sync").click()
             expect(new.locator("#loading")).to_be_hidden()
             assert tree(manager) == after and state(host)["revision"] == synced["revision"]
@@ -148,11 +191,13 @@ def exercise(work):
             assert sum(n["title"] == "AfterResume" and n["parentId"] == nested["node"]["id"]
                        and n["spaceId"] == "work" for n in nodes) == 1
             assert not any(n["title"] in {"NotForUpload", "Private"} for n in nodes)
-    print("PASS: rediscovered old IDs, both directions, repeated sync, private archive and popup closed")
+    print("PASS:", "same-ID reinstall" if reinstall else "new extension ID",
+          "rediscovered old IDs, both directions, repeated sync, private archive and popup closed")
 
 
 if __name__ == "__main__":
     scratch = ROOT / "work"
     scratch.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="yopo-rebind-", dir=scratch) as tmp:
-        exercise(Path(tmp).resolve())
+    for reinstall in (True, False):
+        with tempfile.TemporaryDirectory(prefix="yopo-rebind-", dir=scratch) as tmp:
+            exercise(Path(tmp).resolve(), reinstall)
