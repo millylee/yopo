@@ -1,0 +1,9 @@
+.folder-differences { margin: 0 0 9px; }
+.folder-differences summary { font-weight: 600; cursor: pointer; }
+.folder-differences ul {
+  margin: 6px 0; padding: 0; max-height: 148px; overflow: auto; list-style: none;
+  color: var(--ink); font-size: 12px; line-height: 1.55;
+}
+.folder-differences li { padding: 5px 0; overflow-wrap: anywhere; }
+.folder-differences li strong { color: var(--accent); }
+.folder-differences li[data-kind="conflict"] strong { color: var(--warn); }

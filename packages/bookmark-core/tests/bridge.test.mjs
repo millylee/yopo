@@ -410,7 +410,8 @@ test('partial folder needs explicit opt-in and confirmation before any provision
   const h=overlappingFolder()
   const before=clone(h.tree)
   const p=await h.bridge.preview()
-  assert.deepEqual(p.folderMatches,[{id:'3',spaceId:'work',matched:2,browserOnly:0,spaceOnly:1}])
+  assert.deepEqual(p.folderMatches,[{id:'3',spaceId:'work',matched:2,browserOnly:0,spaceOnly:1,
+    details:[{kind:'added',source:'space',path:'开发 / Server only',folder:false}],omitted:0}])
   for(const opts of [{selected:[]},{selected:[],confirmFolderMerge:true},{selected:['3']}]){
     await assert.rejects(h.bridge.bind({token:p.token,active:'work',...opts}),/同名目录/)
   }
@@ -438,7 +439,12 @@ test('nested partial join appends only new descendants, preserving existing sort
   const c=await h.api.create({parentId:local.id,title:'GitLab',url:original.url})
   const before=clone(h.db.nodes)
   const p=await h.bridge.preview()
-  assert.deepEqual(p.folderMatches,[{id:'3',spaceId:'work',matched:4,browserOnly:2,spaceOnly:2}])
+  const {details,...counts}=p.folderMatches[0]
+  assert.deepEqual(counts,{id:'3',spaceId:'work',matched:4,browserOnly:2,spaceOnly:2,omitted:0})
+  assert.deepEqual(details.map(d=>[d.source,d.path]),[
+    ['browser','开发 / 社区 / Local'],['browser','开发 / 社区 / GitLab'],
+    ['space','开发 / Server only'],['space','开发 / 社区 / Remote'],
+  ])
   await h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true})
   assert.deepEqual(h.db.nodes.slice(0,before.length),before)
   assert.deepEqual(h.db.nodes.slice(before.length).map(n=>[n.title,n.parentId]),[['Local','nested'],['GitLab','nested']])
@@ -466,11 +472,46 @@ test('a partially overlapping folder never claims a shared, ambiguous or cross-s
     edit(h)
     const p=await h.bridge.preview()
     assert.equal(p.folderMatches[0].conflict,reason)
+    assert(p.folderMatches[0].details.some(d=>d.kind==='conflict'&&d.path.startsWith('开发')))
     await assert.rejects(h.bridge.bind({token:p.token,active:'work',selected:[],allowAccount:true,confirmFolderMerge:true}),/同名目录/)
     assert.deepEqual(h.calls,[])
     assert.deepEqual(h.db.backups,[])
     assert.deepEqual(h.db.wire,[])
   }
+})
+
+test('folder detail limits preserve counts for both sides and never include login fields from titles',async()=>{
+  const h=overlappingFolder()
+  const title='Git https://example-user:private-value@internal.invalid/'
+  h.lookup('3').title=title
+  h.db.nodes[0].title=title
+  for(let i=0;i<42;i++){
+    await h.api.create({parentId:'3',title:'Local '+i+' '+title,url:'https://local.example/'+i})
+    h.db.nodes.push(node('server'+i,'Server '+i+' '+title,'work','server-folder',i+3000))
+  }
+  const p=await h.bridge.preview()
+  const [match]=p.folderMatches
+  assert.equal(match.details.length,20)
+  assert.equal(match.omitted,65)
+  assert.equal(match.details.length+match.omitted,match.browserOnly+match.spaceOnly)
+  assert.equal(match.details.filter(d=>d.source==='space').length,10)
+  assert(!JSON.stringify(p).includes('example-user'))
+  assert(!JSON.stringify(p).includes('private-value'))
+  assert(match.details[0].path.includes('https://internal.invalid/'))
+  assert.equal(h.lookup('3').title,title)
+  assert.equal(h.db.nodes[0].title,title)
+})
+
+test('folder preview identifies order-only differences and applies no server mutations',async()=>{
+  const h=overlappingFolder()
+  const last=h.db.nodes.at(-1)
+  await h.api.create({parentId:'3',title:last.title,url:last.url})
+  h.lookup('3').children.reverse()
+  const p=await h.bridge.preview()
+  assert.deepEqual(p.folderMatches[0].details,[{source:'browser',kind:'order',path:'开发',folder:true}])
+  await h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true})
+  assert.deepEqual(h.db.wire,[])
+  assert.deepEqual(h.lookup('3').children.map(n=>n.title),['GitLab','Server only'])
 })
 
 test('unrelated folders with a common name stay separate after review, never merged by title',async()=>{

@@ -30,6 +30,13 @@ def exercise(work):
             page = browser.popup
             browser.click("#preview")
             expect(page.locator("#folder-matches")).to_contain_text("Code")
+            details = page.locator(".folder-differences")
+            expect(details.locator("ul")).to_be_hidden()
+            details.locator("summary").click()
+            expect(details.locator("ul")).to_be_visible()
+            expect(details.locator('li[data-source="space"]')).to_contain_text("Code / Remote")
+            expect(details.locator('li[data-source="browser"]')).to_have_count(4)
+            expect(details.locator("ul")).to_contain_text("Code / Nested / Alpha")
             expect(page.locator("#bind")).to_be_disabled()
             page.locator("#select-overlaps").click()
             expect(page.locator("#bind")).to_be_disabled()

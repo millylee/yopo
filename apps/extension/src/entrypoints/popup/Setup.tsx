@@ -3,6 +3,7 @@ import { Button, displayBookmarkUrl } from '@yopo/ui';
 import { t } from '../../i18n';
 import { useState } from 'react';
 import type { FolderMatch, PopupRequest, Preview, Scope } from '@yopo/protocol';
+import './folderMerge.css';
 
 type Actions = { send: (message: PopupRequest) => void };
 
@@ -17,6 +18,35 @@ const shortLabel = (): Record<Scope, string> => ({
   account: t('账户', '帳戶', 'Account'),
   firefox: 'Firefox',
 });
+
+function MatchDetails({ match }: { match: FolderMatch }) {
+  if (!match.details?.length && !match.omitted) return null;
+  return (
+    <details className="folder-differences">
+      <summary>{t('查看差异', '查看差異', 'View differences')} · {match.details.length + match.omitted}</summary>
+      <ul>
+        {match.details.map((d, i) => {
+          const side = d.source === 'browser'
+            ? t('浏览器', '瀏覽器', 'Browser')
+            : t('空间', '空間', 'Space');
+          const label = d.kind === 'conflict' ? t('冲突', '衝突', 'Conflict') + ' · ' + side
+            : d.kind === 'order' ? t('顺序不同', '順序不同', 'Order differs')
+            : d.source === 'browser' ? t('浏览器新增', '瀏覽器新增', 'Browser only') : t('空间新增', '空間新增', 'Space only');
+          return (
+            <li key={i} data-source={d.source} data-kind={d.kind}>
+              <strong>{label}</strong>{' · '}{d.path}{d.folder && '/'}
+            </li>
+          );
+        })}
+      </ul>
+      {match.omitted > 0 && <p>{t(
+        `另有 ${match.omitted} 项未列出，统计已包含全部差异。`,
+        `另有 ${match.omitted} 項未列出，統計已包含所有差異。`,
+        `${match.omitted} additional changes are included in the totals but not shown.`,
+      )}</p>}
+    </details>
+  );
+}
 
 function describeMatch(match: FolderMatch) {
   switch (match.conflict) {
@@ -201,10 +231,13 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
         <div id="folder-matches" className="notice">
           <h2>{t('核对同名目录', '核對同名資料夾', 'Review matching folder names')}</h2>
           {matches.map((m) => (
-            <p key={m.spaceId + '/' + m.id}>
-              <strong>{displayBookmarkUrl(titles.get(m.id) ?? '') || t('未命名', '未命名', 'Untitled')}</strong>
-              {' · '}{describeMatch(m)}
-            </p>
+            <div key={m.spaceId + '/' + m.id}>
+              <p>
+                <strong>{displayBookmarkUrl(titles.get(m.id) ?? '') || t('未命名', '未命名', 'Untitled')}</strong>
+                {' · '}{describeMatch(m)}
+              </p>
+              <MatchDetails match={m}/>
+            </div>
           ))}
           {blocked || unselected.length ? (
             <>

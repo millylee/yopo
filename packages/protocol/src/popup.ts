@@ -1,6 +1,13 @@
 import type { Scope } from './native.ts'
 import type { Space } from './library.ts'
 
+export interface FolderDifference {
+  source: 'browser' | 'space'
+  kind: 'added' | 'conflict' | 'order'
+  path: string
+  folder: boolean
+}
+
 export interface FolderMatch {
   id: string
   spaceId: string
@@ -9,6 +16,8 @@ export interface FolderMatch {
   matched: number
   browserOnly: number
   spaceOnly: number
+  details: FolderDifference[]
+  omitted: number
 }
 
 export interface Preview {

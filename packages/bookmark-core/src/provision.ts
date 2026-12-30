@@ -26,7 +26,7 @@ import {
   snapshotNode,
 } from './tree.ts'
 import { additionalPair, managedRoots, overlap, signature } from './sources.ts'
-import { folderPlans } from './folderMerge.ts'
+import { folderPlans, previewTitle } from './folderMerge.ts'
 
 function describe({ scope, bar, other }: RootPair) {
   return { scope, barId: bar.id, otherId: other.id, bar: bar.children.map(snapshotNode) }
@@ -86,7 +86,7 @@ export async function previewSources(
     seen.push(...bar.children)
     return bar.children.map((n) => ({
       id: n.id,
-      title: n.title || n.url || (n.unmodifiable === 'separator' ? '分隔线' : '未命名'),
+      title: previewTitle(n.title || n.url || (n.unmodifiable === 'separator' ? '分隔线' : '未命名')),
       allowed: !protectedIds.has(n.id) && canManage(n, scope),
       scope,
       protected: protectedIds.has(n.id),
