@@ -269,6 +269,11 @@ function App() {
       <main>
         <div id="error" role="alert" hidden={!error}>
           {messageText(error ?? '')}
+          {error && state?.paused && (
+            <Button id="review-paused" className="text" onClick={onRestore} disabled={!!pending}>
+              {t('打开恢复与迁移', '開啟還原與移轉', 'Open recovery and migration')}
+            </Button>
+          )}
         </div>
         {saved && (
           <p id="quick-saved" role="status">

@@ -24,6 +24,18 @@ export function spaceLabel(s: { id: string; name: string }) {
 }
 
 const messages: Record<string, [string, string]> = {
+  '找回绑定后书签已变化。请在「恢复与迁移」重新核对首次同步。': [
+    '找回綁定後書籤已變更。請在「還原與移轉」重新核對首次同步。',
+    'Bookmarks changed after recovery. Review the first sync again in Recovery and migration.',
+  ],
+  '切换备份与当前书签不一致，已停止找回。请核对原配置和完整备份。': [
+    '切換備份與目前書籤不一致，已停止找回。請核對原設定檔和完整備份。',
+    'Bookmarks differ from the switch backup. Check your original profile and full backup.',
+  ],
+  '书签栏与服务中有重叠或无法确认的新增项，请先核对。': [
+    '書籤列與服務中有重疊或無法確認的新增項目，請先核對。',
+    'Review overlapping or unverified additions before proceeding.',
+  ],
   '请先核对同名目录。确认合并，或在浏览器中更名后重新预览。': [
     '請先核對同名資料夾。確認合併，或在瀏覽器中重新命名後再預覽。',
     'Review the matching folders. Confirm the merge or rename them in the browser and preview again.',

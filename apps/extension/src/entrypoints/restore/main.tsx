@@ -13,13 +13,6 @@ function recoveryError(message: string) {
     '仅支持核对原 Chromium 配置中的单一本机书签来源。': [
       '只支援原 Chromium 設定檔中的單一本機書籤來源。', 'Use the original Chromium profile with only local bookmarks.',
     ],
-    '切换备份与当前书签不一致，已停止找回。请核对原配置和完整备份。': [
-      '切換備份與目前書籤不一致，已停止找回。請核對原設定檔和完整備份。',
-      'Bookmarks differ from the switch backup. Check your original profile and full backup.',
-    ],
-    '书签栏与服务中有重叠或无法确认的新增项，请先核对。': [
-      '書籤列與服務中有重疊或無法確認的新增項目，請先核對。', 'Review overlapping or unverified additions before proceeding.',
-    ],
     '没有可核对的本机切换备份，请使用原配置的完整备份。': [
       '找不到可核對的本機切換備份，請使用原設定檔的完整備份。', 'No matching local switch backup. Use a full backup of the original profile.',
     ],
@@ -164,7 +157,18 @@ function Recovery() {
           <p>
             <code>{profile.extensionId}</code>
           </p>
-          {profile.bound && (
+          {profile.relinkPending && <>
+            <p>{t(
+              '首次同步仍暂停。如两边的书签有变化，请重新核对。重复项只在目录、标题和网址均一致且你确认后才关联。',
+              '首次同步仍暫停。如兩端書籤有變更，請重新核對。重複項目只在資料夾、標題和網址均一致且經你確認後才建立關聯。',
+              'First sync is paused. Review any changes. A new bookmark on both sides can be linked only if the folder, title and URL match and you confirm.',
+            )}</p>
+            <Button id="discover-binding" disabled={busy || !importable}
+              onClick={() => run({cmd: 'recoveryPreview', discover: true})}>
+              {t('重新核对首次同步', '重新核對首次同步', 'Review first sync again')}
+            </Button>
+          </>}
+          {profile.bound && !profile.relinkPending && (
             <p>
               {t(
                 '先同步至队列清空，再从弹窗暂停并刷新本页。完整备份包含当前书签层级、原生 ID 和映射。',
@@ -193,7 +197,7 @@ function Recovery() {
             )}</p>
             </>
           )}
-          {profile.bound && (
+          {profile.bound && !profile.relinkPending && (
             <Button
               id="export-profile"
               disabled={busy || !importable}
@@ -240,7 +244,7 @@ function Recovery() {
           )}
         </section>
       )}
-      {importable && (
+      {importable && !profile.relinkPending && (
         <section>
           <h2>{t('选择原生备份', '選擇原生備份', 'Choose a native backup')}</h2>
           <p>
@@ -311,6 +315,21 @@ function Recovery() {
                 <Button onClick={() => setLimit(limit + 100)}>{t('显示更多', '顯示更多', 'Show more')}</Button>
               </li>}
             </ul>
+            {relink.reused && <>
+              <p>{t(
+                '两边都有以下新增书签。确认后沿用已有记录，保留浏览器原件，跳过重复上传和下载。',
+                '兩端都有以下新增書籤。確認後沿用現有紀錄，保留瀏覽器原件，略過重複上傳和下載。',
+                'These new bookmarks exist on both sides. Confirm to link the existing entries and keep the browser originals without copying them.',
+              )}</p>
+              <ul id="binding-reused">
+                {relink.reused.slice(0, limit).map((a, i) => (
+                  <li key={i}><b>{displayBookmarkUrl(a.title)}</b><small>{a.path.replace(/https?:\/\/\S+/gi, displayBookmarkUrl)}</small></li>
+                ))}
+                {relink.reused.length > limit && <li>
+                  <Button onClick={() => setLimit(limit + 100)}>{t('显示更多', '顯示更多', 'Show more')}</Button>
+                </li>}
+              </ul>
+            </>}
           </> : <p id="counts">
             {t('匹配', '符合', 'Matched')} {preview.counts.matched} ·{' '}
             {t('保留新增项', '保留新增項目', 'Kept extras')} {preview.counts.retained} ·{' '}
