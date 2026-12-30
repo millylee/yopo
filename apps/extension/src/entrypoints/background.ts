@@ -4,7 +4,8 @@ import { Bridge, NativeDragPending, ProfileRecovery } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
-import { badge, nativeWatcher, providers, storage } from '../adapters/runtime'
+import { badge, nativeWatcher, providers, send, storage } from '../adapters/runtime'
+import { auditSync, type AuditScope } from '../adapters/syncAudit'
 import { hasManagementFolder, writebackTime } from '../adapters/syncHealth'
 import { cancelNavigationRefresh, observeNavigation, refreshNavigation } from '../adapters/navigationCache'
 import { captureRequest } from '../adapters/capture'
@@ -307,12 +308,25 @@ export default defineBackground(() => {
     await watcher.start().catch(() => providers.reset())
     return result
   }
-  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand, sender, respond) => {
+  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand |
+    { cmd: 'syncAudit' }, sender, respond) => {
     if (sender.id !== browser.runtime.id) return false
     const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
     const fromRestore = sender.url === new URL('/restore.html', browser.runtime.getURL('/')).href
     if (!fromManager && !fromRestore && sender.url !== browser.runtime.getURL('/popup.html')) return false
     const action = async () => {
+      if (message.cmd === 'syncAudit') {
+        if (fromManager || fromRestore) throw new Error('请求来源无效。')
+        // Serialize with writes, but do not enter the sync pipeline. Reading
+        // status through the bridge could auto-pause or update a binding.
+        return auditSync(
+          async () => await browser.storage.local.get([
+            'binding', 'paused', 'job', 'joinJob', 'attachJob', 'transferJob', 'restoreJob',
+            'migrationJob', 'privateIndex', 'sourceSnapshot', 'nativeInput',
+          ]) as AuditScope,
+          () => tracked.api.getTree(), send,
+        ).catch(() => { throw new Error('无法完成只读核对。') })
+      }
       if (message.cmd === 'captureCheck' || message.cmd === 'captureSave') {
         if (fromManager || fromRestore) throw new Error('请求来源无效。')
         await events.ready

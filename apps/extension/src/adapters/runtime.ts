@@ -17,6 +17,10 @@ export const storage: StorageApi = {
 }
 
 export async function send(request: NativeRequest): Promise<unknown> {
+  // An explicit comparison is independent of polling/negotiation. It must
+  // not refresh or invalidate the normal synchronization checkpoint.
+  if (request.action === 'syncAudit')
+    return browser.runtime.sendNativeMessage(host, { ...request, protocolVersion })
   try {
     // Legacy Hosts preserve every offline apply field verbatim. Do not
     // change those bodies until we've seen a versioned peer.

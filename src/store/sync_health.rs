@@ -162,6 +162,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn audit_counts_only_live_bookmarks_and_does_not_leak_raw_state() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = crate::store::open(dir.path())?;
+        db.execute_batch(
+            "INSERT INTO nodes VALUES
+                ('folder','work',NULL,'folder','PRIVATE directory','',1,NULL),
+                ('one','work','folder','bookmark','PRIVATE bookmark','https://private.invalid',1,NULL),
+                ('shared','public',NULL,'bookmark','PRIVATE','https://private.invalid',1,NULL),
+                ('unrelated','home',NULL,'bookmark','PRIVATE','https://private.invalid',1,NULL),
+                ('two','work',NULL,'bookmark','PRIVATE','https://private.invalid',2,NULL);
+             UPDATE sync SET kind='s3',endpoint='PRIVATE',username='PRIVATE' WHERE space_id='work';",
+        )?;
+        let query = json!({"spaceId":"work","offset":0});
+        let initial = sync_audit(&db, &query)?;
+        assert_eq!(initial["activeBase"], json!({"kind":"s3"}));
+        assert_eq!(initial["publicBase"], json!({"kind":"local"}));
+        let lib = crate::store::Library::load(&db)?;
+        db.execute(
+            "UPDATE sync SET base=?,last_sync=1234 WHERE space_id='work'",
+            [serde_json::to_string(&lib.snapshot("work")?)?],
+        )?;
+        db.execute_batch(
+            "UPDATE nodes SET title='PRIVATE renamed' WHERE id='folder';
+             UPDATE nodes SET deleted_at=1235 WHERE id='two';
+             INSERT INTO nodes VALUES ('new','work',NULL,'bookmark','PRIVATE','https://private.invalid',3,NULL);",
+        )?;
+        let value = sync_audit(&db, &query)?;
+        assert_eq!(value["entries"].as_array().unwrap().len(), 4);
+        assert_eq!(
+            value["activeBase"],
+            json!({"kind":"s3","at":1234,"count":2,"localOnly":1,"remoteOnly":1,"changed":1})
+        );
+        let text = value.to_string().to_lowercase();
+        assert!(!text.contains("private") && !text.contains("unrelated"));
+        assert_eq!(crate::store::revision(&db)?, 0);
+        assert_eq!(
+            stamp("Title", "https://example.org")?,
+            stamp("Title", "https://example.org/")?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn audit_pages_are_bounded_and_do_not_cross_revisions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = crate::store::open(dir.path())?;
+        db.execute_batch(
+            "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<1301)
+             INSERT INTO nodes SELECT printf('%0128d',i),'work',NULL,'bookmark','Test','https://a.invalid/',i,NULL FROM ids;",
+        )?;
+        let first = sync_audit(&db, &json!({"spaceId":"work","offset":0}))?;
+        assert_eq!(first["nextOffset"], 1300);
+        assert!(first.get("activeBase").is_none());
+        assert!(first.to_string().len() < 850_000);
+        let mut query = json!({"spaceId":"work","offset":1300,"revision":0});
+        let last = sync_audit(&db, &query)?;
+        assert_eq!(last["entries"].as_array().unwrap().len(), 1);
+        assert!(last["nextOffset"].is_null());
+        query["revision"] = json!(1);
+        assert!(sync_audit(&db, &query).is_err());
+        assert!(sync_audit(&db, &json!({"spaceId":"work","offset":1300})).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn summaries_are_scoped_and_do_not_disclose_configuration() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = crate::store::open(dir.path())?;

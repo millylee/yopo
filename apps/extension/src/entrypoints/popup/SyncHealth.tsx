@@ -1,6 +1,7 @@
 import type { ProviderCheckpoint, Status } from '@yopo/protocol'
 import { currentLocale, t } from '../../i18n'
 import { syncPhase } from '../../adapters/syncHealth'
+import { AuditPanel } from './AuditPanel'
 
 function time(at: number) {
   const date = new Date(at)
@@ -36,7 +37,7 @@ export function SyncHealth({ state }: { state: Status }) {
     checked: t('双向核对 ', '雙向核對 ', 'Last checked ') + (lastSync ? time(lastSync) : ''),
     waiting: t('等待本机服务', '等待本機服務', 'Waiting for Yopo'),
   }[phase]
-  return <div id="info" role="status" data-phase={phase}>
+  return <><div id="info" role="status" data-phase={phase}>
     <div className="sync-line">
       <span>{t('浏览器 ↔ 本机', '瀏覽器 ↔ 本機', 'Browser ↔ Desktop')}</span>
       <strong>{label}
@@ -53,4 +54,6 @@ export function SyncHealth({ state }: { state: Status }) {
       <span>{providerLabel(health?.provider)}</span>
     </div>
   </div>
+    {state.active && <AuditPanel key={state.active} state={state} />}
+  </>
 }

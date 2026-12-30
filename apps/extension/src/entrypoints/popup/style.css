@@ -140,6 +140,14 @@ select:disabled { opacity: 1; cursor: default; }
 .sync-line strong { color: var(--ink); font-weight: 500; }
 #info:is([data-phase=failed],[data-phase=review]) strong,
 #provider-health:is([data-state=conflict],[data-state=error]) { color: var(--warn); }
+.audit > button + button { float: right; }
+.audit p { margin: 3px 0; font-size: 12px; }
+.audit-warning { color: var(--warn); }
+.audit-scope { overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; margin-top: 8px; padding: 9px 11px; font-size: 13px; }
+.audit-scope dl { display: flex; justify-content: space-around; text-align: center; margin: 7px 0; }
+.audit-scope dt { color: var(--muted); font-size: 12px; }
+.audit-scope dd { margin: 0; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #error, .notice {
   padding: 11px 12px; font-size: 13px; border-radius: 11px; overflow-wrap: anywhere;
   background: var(--warn-bg); color: var(--warn); margin-bottom: 11px;
