@@ -48,8 +48,14 @@ def target_browser(pw, user_data, extension, host, old_origin):
             if(name!=="app.yopo.native")throw Error("Unexpected native host")
             return api.sendMessage({testFrame:request})
           }
+          const original={}
           for(const key of ['create','move','remove','removeTree','update']){
+            original[key]=chrome.bookmarks[key]
             chrome.bookmarks[key]=async ()=>{throw Error("No bookmark writes allowed in this migration")}
+          }
+          // Only the recovery-and-resume test enables writes, after verifying a paused binding.
+          self.enableTestSync=()=>{
+            for(const key of ['create','move','update']) chrome.bookmarks[key]=original[key]
           }
         }""")
         manager=context.new_page()
