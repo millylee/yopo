@@ -145,6 +145,7 @@ export type PopupResponse = { result: PopupResult } | { error: string };
 
 export interface ProfileState {
   kind: 'profile'
+  relinkPending?: boolean
   extensionId: string
   bound: boolean
   paused: boolean
@@ -161,6 +162,7 @@ export interface RecoveryPreview {
   relink?: {
     at: number
     uploads: { title: string; path: string }[]
+    reused?: { title: string; path: string }[]
     downloads: number
     privateNodes: number
   }

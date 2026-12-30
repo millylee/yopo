@@ -4,6 +4,7 @@ import type {
   Binding,
   Change,
   InitialBinding,
+  Link,
   NativeNode,
   NativeRequest,
   NodeRecord,
@@ -175,6 +176,11 @@ export interface MisplacedIndex {
 }
 
 export interface StorageState {
+  relinkPending?: {
+    fingerprint: string
+    reused: Link[]
+    attempt?: { request: ApplyRequest; after: Binding }
+  } | null
   restoreJob?: import('./recovery.ts').RecoveryPlan | null
   restorePreview?: import('./recovery.ts').RecoveryPlan | null
   restoreProgress?: { created: string[]; inFlight: boolean } | null
