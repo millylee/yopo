@@ -1,17 +1,49 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { browser } from 'wxt/browser'
-import { BrandLogo } from '@yopo/ui'
+import { BrandLogo, DesktopUpdate } from '@yopo/ui'
 import type { HostInfo } from '@yopo/protocol'
 import { createNativeClient } from '@yopo/sdk'
 import { send } from '../../adapters/runtime'
 import { asLocale, currentLocale, initializeLocale, t } from '../../i18n'
 import '../dashboard/surface.css'
 
+function ExtensionUpdates() {
+  const [type, setType] = useState<string>()
+  useEffect(() => {
+    // Some browsers expose getSelf without a management permission. Never
+    // infer installation type from the ID (local builds can reuse a store ID).
+    void browser.management?.getSelf?.().then((self) => setType(self.installType)).catch(() => {})
+  }, [])
+  return (
+    <p className="muted" id="extension-updates">
+      {type === 'development' ? t(
+        '本地开发扩展。请从原目录重新加载更新。',
+        '本機開發擴充功能。請從原目錄重新載入更新。',
+        'Local development extension. Reload it from its original directory after rebuilding.',
+      ) : type === 'normal' ? t(
+        '扩展更新由浏览器管理，商店审核进度可能与桌面程序不同。',
+        '擴充功能更新由瀏覽器管理，商店審核進度可能與桌面程式不同。',
+        'Your browser manages extension updates. Store reviews may follow a different schedule.',
+      ) : t(
+        '商店版扩展由浏览器更新，本地开发版请从原目录重新加载。',
+        '商店版擴充功能由瀏覽器更新，本機開發版請從原目錄重新載入。',
+        'The browser updates store extensions. Reload local development builds from their original directory.',
+      )}
+    </p>
+  )
+}
+
 function DesktopVersion() {
   const [info, setInfo] = useState<HostInfo | null>(null)
   const [checking, setChecking] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
+  async function readHost() {
+    const host = await createNativeClient(send).request({ action: 'hostInfo', wake: false })
+    setInfo(host)
+    setUnavailable(false)
+    return host
+  }
   async function check() {
     setChecking(true)
     setUnavailable(false)
@@ -19,7 +51,7 @@ function DesktopVersion() {
     try {
       // Ask the registered executable only. Never wake the service or query
       // bookmarks, stores or the network just because Options was opened.
-      setInfo(await createNativeClient(send).request({ action: 'hostInfo', wake: false }))
+      await readHost()
     } catch {
       setUnavailable(true)
     } finally {
@@ -47,13 +79,15 @@ function DesktopVersion() {
           'Check that the desktop app is installed and registered with this browser.',
         )}
       </p>
-      <p className="muted">
-        {t(
-          '商店版扩展由浏览器更新。桌面程序可通过官网安装命令更新。',
-          '商店版擴充功能由瀏覽器更新。桌面程式可透過官網安裝指令更新。',
-          'Your browser updates store extensions. Run the website’s install command to update the desktop app.',
-        )}
-      </p>
+      <DesktopUpdate locale={currentLocale()} check={async () => {
+        const host = await readHost()
+        if (host.desktopUpdateVersion !== 1) return null
+        return {
+          installed: { ...host, version: host.hostVersion },
+          latest: await createNativeClient(send).request({ action: 'checkDesktopUpdate', wake: false }),
+        }
+      }}/>
+      <ExtensionUpdates/>
       <div className="line">
         <a href="https://yopo.milly.me/#install" target="_blank" rel="noopener noreferrer">
           {t('查看更新', '查看更新', 'Get updates')} ↗

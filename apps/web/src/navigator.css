@@ -85,6 +85,9 @@
     .settings-status {margin-right:auto}
     .settings-retry {padding:3px 6px;color:var(--brand);font-weight:600}
     .settings-version {font-variant-numeric:tabular-nums;color:var(--faint)}
+    .desktop-update {width:100%;line-height:1.5}
+    .desktop-update button {justify-content:center;width:100%;padding:7px 12px;border-radius:9px;background:var(--wash);color:var(--brand);font-weight:600}
+    .desktop-update [data-update] {margin-top:7px}
     .settings-updates {display:flex;gap:16px;flex-wrap:wrap;width:100%}
     .settings-updates a {color:var(--brand);font-weight:550;padding-block:3px}
     .settings-updates a:hover {text-decoration:underline}

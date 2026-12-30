@@ -22,6 +22,7 @@ MOBILE = {"width": 320, "height": 720}
 def exercise(page):
     state = dict(
         ok=True, revision=1, daemonVersion="7.3.1", buildId="abcdef12", buildChannel="preview",
+        desktopUpdateVersion=1,
         navigationVersion=1, navigationRevision=1,
         spacePrefsVersion=1, locale="zh-CN", syncPaused=False, snapshots=[], sync=[], nodes=[],
         spaces=[dict(id="work", name="工作"), dict(id="home", name="家庭")],
@@ -29,7 +30,7 @@ def exercise(page):
                          endpoint="", username="", bucket="", region=""),
     )
     offline = False
-    writes, errors = [], []
+    writes, errors, checks = [], [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda msg: errors.append(msg.text) if "Content Security Policy" in msg.text else None)
 
@@ -43,6 +44,11 @@ def exercise(page):
             return route.abort("connectionrefused") if offline else route.fulfill(json=state)
         if path == "/api/command" and req.method == "POST":
             cmd = req.post_data_json
+            if cmd == {"action": "checkDesktopUpdate"}:
+                checks.append(cmd)
+                if len(checks) > 1:
+                    return route.abort("connectionrefused")
+                return route.fulfill(json=dict(ok=True, version="7.3.1", buildChannel="release", buildId="12345678"))
             # Fetching navigation metadata is a read, even though it uses POST.
             if state.get("navigationVersion") and cmd == {"action": "navigationMeta"}:
                 return route.fulfill(json=dict(ok=True, revision=state["revision"], items=[], pins=[],
@@ -130,6 +136,13 @@ def exercise(page):
     links = panel.locator(".settings-updates a")
     expect(links.nth(0)).to_have_attribute("href", "https://yopo.milly.me/#install")
     expect(links.nth(1)).to_have_attribute("href", "https://github.com/millylee/yopo/releases")
+    assert checks == []
+    update = panel.locator("#check-desktop-update")
+    update.click()
+    expect(panel.locator('[data-update="available"]')).to_contain_text("官网正式版 · v7.3.1")
+    update.click()
+    expect(panel.locator('[data-update="offline"]')).to_contain_text("检查失败")
+    assert len(checks) == 2
     expect(retry).to_have_count(0)
     check_layout()
     view_storage("webdav")
@@ -215,10 +228,13 @@ def exercise(page):
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(panel).to_contain_text("7.3.2")
     expect(panel).to_contain_text("Release · v7.3.2 · 12345678")
-    del state["buildChannel"], state["buildId"]
+    del state["buildChannel"], state["buildId"], state["desktopUpdateVersion"]
     page.reload()
     open_settings()
     expect(panel.locator(".settings-version")).to_have_text("v7.3.2")
+    update.click()
+    expect(panel.locator('[data-update="legacy"]')).to_be_visible()
+    assert len(checks) == 2
     offline = True
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(trigger).to_have_attribute("data-alert", "offline")
