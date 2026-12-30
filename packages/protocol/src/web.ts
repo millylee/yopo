@@ -1,4 +1,4 @@
-import type { NodeRecord, Space } from './library.ts'
+import type { BuildInfo, NodeRecord, Space } from './library.ts'
 import type { ApplyRequest } from './native.ts'
 
 export type StorageKind = 'local' | 'webdav' | 's3'
@@ -29,7 +29,7 @@ export interface SnapshotInfo {
   reason: string
 }
 
-export interface WebState {
+export interface WebState extends BuildInfo {
   daemonVersion?: string
   navigationVersion?: number
   navigationTransferVersion?: number

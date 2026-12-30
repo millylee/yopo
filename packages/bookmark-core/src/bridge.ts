@@ -4,9 +4,10 @@ import { quickOptions, quickPlan } from './quick.ts'
 import { createNativeClient, NativeRejection, type NativeClient } from '@yopo/sdk'
 import { attachSpace, finishJoin, previewSources, startJoin } from './provision.ts'
 import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } from './sources.ts'
+import { resumeRelink } from './recovery.ts'
 import { inspectSource, LocalMigration } from './migration.ts'
 import { boardFrom, equal, requireSafe, resume, switchPlan } from './tree.ts'
-import { collect, projection } from './reconcile.ts'
+import { checkSwitchFolders, collect, projection } from './reconcile.ts'
 import { guardCapture, snapshotPrivate } from './privacy.ts'
 import {
   keepPlan,
@@ -511,14 +512,23 @@ export class Bridge {
     await this.execute(before, binding, plan, job.repair ? 'repair' : 'projection')
   }
 
-  async sync({ wake = true, approved = [] }: SyncOptions = {}): Promise<void> {
+  async sync(options: SyncOptions = {}): Promise<void> {
+    await this.synchronize(options)
+  }
+
+  private async synchronize({ wake = true, approved = [] }: SyncOptions, switchTarget?: string): Promise<void> {
     requireSafe(
       !(await this.storage.get('restoreJob')).restoreJob,
       '有未完成的书签恢复，请先打开「恢复与迁移」继续。',
     )
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
-    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob'])
+    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob', 'relinkPending'])
+    if (pending.relinkPending) {
+      requireSafe(wake && !switchTarget && !approved.length, '找回绑定后书签已变化。请在「恢复与迁移」重新核对首次同步。')
+      const first = await resumeRelink(this.api, this.storage, this.client, this.beforeCapture)
+      return this.projectSync(first.board, first.binding, first.remote)
+    }
     requireSafe(!pending.joinJob && !pending.attachJob, '接入任务尚未完成，请先恢复。')
     if (pending.transferJob) {
       requireSafe(!pending.job, '有多个未完成的操作，请先核对备份。')
@@ -537,6 +547,7 @@ export class Bridge {
         previous && equal(before.slice(binding.spaces.length + 2), previous.account),
         '账户目录在恢复时已发生变化，已停止写入。',
       )
+      checkSwitchFolders(before, binding, binding.active)
       await this.backup('switch', binding, before)
       await this.execute(before, binding, switchPlan(before, binding, binding.active), 'switch')
       binding = (await this.storage.get('binding')).binding!
@@ -559,6 +570,17 @@ export class Bridge {
       }
     }
     await this.beforeCapture?.(tree, binding)
+    const offlineAccount = binding.accountOffline
+      ? (await this.storage.get('sourceSnapshot')).sourceSnapshot?.account
+      : undefined
+    // When switching, resolve private-folder conflicts before capture can
+    // queue an upload. Reuse this state read unless a write invalidates it.
+    const target = switchTarget !== binding.active ? switchTarget : undefined
+    let checked: RemoteState | undefined
+    if (target && checkSwitchFolders(board, binding, target, undefined, offlineAccount)) {
+      checked = await this.state(wake)
+      checkSwitchFolders(board, binding, target, checked, offlineAccount)
+    }
     // A drag may have happened after an offline edit. Drain already
     // authorized operations first, without capturing the move as an edit.
     if (planNativeDrag(board, binding)) {
@@ -574,8 +596,15 @@ export class Bridge {
       throw new NativeDragPending('检测到跨空间移动，请在扩展中核对，或将条目移回原目录。')
     }
     const b = await this.saveCapture(binding, board, { approved }, outbox)
+    const writing = outbox.length > 0
     await this.flushOutbox(outbox, wake)
-    const remote = await this.state(wake)
+    const remote = checked && !writing ? checked : await this.state(wake)
+    if (target && (remote !== checked || b.peer))
+      checkSwitchFolders(board, b, target, remote, offlineAccount)
+    await this.projectSync(board, b, remote, offlineAccount)
+  }
+
+  private async projectSync(board: NativeNode[], b: Binding, remote: RemoteState, offlineAccount?: NativeNode[]) {
     // A Web transfer can make projection wait for a newly discovered space.
     // The user must still be able to see and attach it from the popup.
     await this.storage.set({
@@ -583,9 +612,6 @@ export class Bridge {
       publicConflict: !!remote.publicConflict,
       available: remote.spaces.filter((s) => !hasPublicSpace(remote) || s.id !== PUBLIC_SPACE),
     })
-    const offlineAccount = b.accountOffline
-      ? (await this.storage.get('sourceSnapshot')).sourceSnapshot?.account
-      : undefined
     const plan = projection(board, b, remote, offlineAccount)
     // Keep physical order and native folder IDs for snapshots and Google
     // reattachment. The popup independently displays the daemon's sort order.
@@ -618,12 +644,13 @@ export class Bridge {
   }
 
   async switchTo(id: string): Promise<void> {
-    await this.sync()
+    await this.synchronize({}, id)
     const { binding } = await this.storage.get('binding')
     requireSafe(binding, '请先绑定浏览器。')
     if (binding.active === id) return
     requireSafe(!binding.spaces.some((s) => s.id === id && s.archived), '空间已归档，请先在导航页恢复。')
     const before = boardFrom(await this.api.getTree(), binding)
+    checkSwitchFolders(before, binding, id)
     const pending = collect(before, binding)
     requireSafe(
       !('missing' in pending) && !pending.changes.length && equal(pending.binding, binding),

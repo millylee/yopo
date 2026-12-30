@@ -1,3 +1,16 @@
+export interface BuildInfo {
+  buildChannel?: 'local' | 'preview' | 'release'
+  buildId?: string
+  desktopUpdateVersion?: number
+}
+
+export interface DesktopUpdate {
+  ok: true
+  version: string
+  buildChannel: 'preview' | 'release'
+  buildId: string
+}
+
 export interface Space {
   id: string
   name: string

@@ -7,6 +7,25 @@ import type { ProfileState, RecoveryPreview, RecoveryRequest, RecoveryResponse }
 import { initializeLocale, t } from '../../i18n'
 import './style.css'
 
+function recoveryError(message: string) {
+  const translations: Record<string, [string, string]> = {
+    '未知消息': ['請先升級 Yopo 桌面程式。', 'Update Yopo desktop to search for switch backups.'],
+    '仅支持核对原 Chromium 配置中的单一本机书签来源。': [
+      '只支援原 Chromium 設定檔中的單一本機書籤來源。', 'Use the original Chromium profile with only local bookmarks.',
+    ],
+    '没有可核对的本机切换备份，请使用原配置的完整备份。': [
+      '找不到可核對的本機切換備份，請使用原設定檔的完整備份。', 'No matching local switch backup. Use a full backup of the original profile.',
+    ],
+    '查找切换备份超时，请稍后重试。': ['尋找切換備份逾時，請稍後重試。', 'Search timed out. Try again later.'],
+    '备份查找超过限制，请使用完整备份。': ['備份搜尋超出限制，請使用完整備份。', 'Search limit reached. Use a full backup.'],
+    '原绑定仍有离线操作，请先完成本机同步。': ['原綁定仍有離線操作，請先完成本機同步。', 'Finish pending offline changes in the original profile first.'],
+    '无法验证本机切换备份。': ['無法驗證本機切換備份。', 'Could not verify the switch backup.'],
+    '本机目录标识无效。': ['本機目錄識別碼無效。', 'Invalid local folder IDs.'],
+  }
+  const entry = Object.hasOwn(translations, message) && translations[message]
+  return entry ? t(message === '未知消息' ? '请先升级 Yopo 桌面程序。' : message, ...entry) : messageText(message)
+}
+
 async function call(message: RecoveryRequest) {
   const reply: RecoveryResponse | undefined = await browser.runtime.sendMessage(message)
   if (!reply)
@@ -95,7 +114,8 @@ function Recovery() {
   }, [])
   const resume = profile?.resume
   const importable = profile && !profile.pending && (!profile.bound || profile.paused)
-  const migration = preview?.mode === 'migrate'
+  const relink = preview?.relink
+  const migration = preview?.mode === 'migrate' || !!relink
   return (
     <main>
       <header>
@@ -114,7 +134,7 @@ function Recovery() {
       </p>
       {error && (
         <div id="error" className="warning" role="alert">
-          {messageText(error)}
+          {recoveryError(error)}
         </div>
       )}
       {notice && (
@@ -137,7 +157,18 @@ function Recovery() {
           <p>
             <code>{profile.extensionId}</code>
           </p>
-          {profile.bound && (
+          {profile.relinkPending && <>
+            <p>{t(
+              '首次同步仍暂停。如两边的书签有变化，请重新核对。重复项只在目录、标题和网址均一致且你确认后才关联。',
+              '首次同步仍暫停。如兩端書籤有變更，請重新核對。重複項目只在資料夾、標題和網址均一致且經你確認後才建立關聯。',
+              'First sync is paused. Review any changes. A new bookmark on both sides can be linked only if the folder, title and URL match and you confirm.',
+            )}</p>
+            <Button id="discover-binding" disabled={busy || !importable}
+              onClick={() => run({cmd: 'recoveryPreview', discover: true})}>
+              {t('重新核对首次同步', '重新核對首次同步', 'Review first sync again')}
+            </Button>
+          </>}
+          {profile.bound && !profile.relinkPending && (
             <p>
               {t(
                 '先同步至队列清空，再从弹窗暂停并刷新本页。完整备份包含当前书签层级、原生 ID 和映射。',
@@ -147,6 +178,7 @@ function Recovery() {
             </p>
           )}
           {!profile.bound && (
+            <>
             <p>
               {t(
                 '先在原扩展中同步、暂停并生成完整备份，再停用原扩展。请勿卸载或同时启用两个扩展。',
@@ -154,8 +186,18 @@ function Recovery() {
                 'Sync and pause in the old extension, export a full backup, then disable it. Do not uninstall it or enable both extensions together.',
               )}
             </p>
+            <Button id="discover-binding" disabled={busy || !importable}
+              onClick={() => run({cmd: 'recoveryPreview', discover: true})}>
+              {t('查找本机切换备份', '尋找本機切換備份', 'Find a local switch backup')}
+            </Button>
+            <p>{t(
+              '如果旧扩展已不可用，请在原 Chrome 或 Edge 配置中查找。只支持单一本机书签来源。查找和预览不会修改书签。',
+              '舊擴充功能無法使用時，請在原 Chrome 或 Edge 設定檔中尋找。只支援單一本機書籤來源。搜尋和預覽不會修改書籤。',
+              'If the old extension is unavailable, search in your original Chrome or Edge profile. Local bookmarks only. Searching and previewing leave bookmarks unchanged.',
+            )}</p>
+            </>
           )}
-          {profile.bound && (
+          {profile.bound && !profile.relinkPending && (
             <Button
               id="export-profile"
               disabled={busy || !importable}
@@ -202,7 +244,7 @@ function Recovery() {
           )}
         </section>
       )}
-      {importable && (
+      {importable && !profile.relinkPending && (
         <section>
           <h2>{t('选择原生备份', '選擇原生備份', 'Choose a native backup')}</h2>
           <p>
@@ -240,24 +282,60 @@ function Recovery() {
       {preview && (
         <section id="recovery-preview">
           <h2>
-            {migration
+            {relink ? t('找回绑定预览', '找回綁定預覽', 'Review recovered binding') : migration
               ? t('迁移预览', '移轉預覽', 'Migration preview')
               : t('恢复预览', '還原預覽', 'Recovery preview')}
           </h2>
           <p>
             {preview.active} · {preview.dual ? t('本机和账户', '本機和帳戶', 'Local and account') : preview.scope}
           </p>
-          {migration && (
+          {preview.mode === 'migrate' && (
             <p>
               <code>{preview.sourceId}</code> → <code>{profile?.extensionId}</code>
             </p>
           )}
-          <p id="counts">
+          {relink ? <>
+            <p>{t('切换备份', '切換備份', 'Switch backup')} · {new Date(relink.at).toLocaleString()}</p>
+            <p id="binding-counts">
+              {t('已核对映射', '已核對對應關係', 'Verified mappings')} {preview.counts.matched} ·{' '}
+              {t('保留为私有', '保留為私人', 'Kept private')} {relink.privateNodes} ·{' '}
+              {t('浏览器新增', '瀏覽器新增', 'New in browser')} {relink.uploads.length} ·{' '}
+              {t('Yopo 新增', 'Yopo 新增', 'New in Yopo')} {relink.downloads}
+            </p>
+            <p>{t(
+              '以上数量含文件夹。确认后只恢复绑定并暂停同步。点击「继续」后，Yopo 的新增项会写入浏览器，以下条目会写入对应空间，并随该空间同步到已配置的存储。固定项和本机存档保持私有。',
+              '以上數量含資料夾。確認後只恢復綁定並暫停同步。點選「繼續」後，Yopo 的新增項目會寫入瀏覽器，下列項目會寫入對應空間，並隨該空間同步至已設定的儲存服務。固定項目和本機封存保持私人。',
+              'Counts include folders. Confirming restores only the binding and keeps sync paused. When you resume, new Yopo items will appear in your browser. The items below will join their spaces and sync to configured storage. Pins and local archives stay private.',
+            )}</p>
+            <ul id="binding-uploads">
+              {relink.uploads.slice(0, limit).map((a, i) => (
+                <li key={i}><b>{displayBookmarkUrl(a.title)}</b><small>{a.path.replace(/https?:\/\/\S+/gi, displayBookmarkUrl)}</small></li>
+              ))}
+              {relink.uploads.length > limit && <li>
+                <Button onClick={() => setLimit(limit + 100)}>{t('显示更多', '顯示更多', 'Show more')}</Button>
+              </li>}
+            </ul>
+            {relink.reused && <>
+              <p>{t(
+                '两边都有以下新增书签。确认后沿用已有记录，保留浏览器原件，跳过重复上传和下载。',
+                '兩端都有以下新增書籤。確認後沿用現有紀錄，保留瀏覽器原件，略過重複上傳和下載。',
+                'These new bookmarks exist on both sides. Confirm to link the existing entries and keep the browser originals without copying them.',
+              )}</p>
+              <ul id="binding-reused">
+                {relink.reused.slice(0, limit).map((a, i) => (
+                  <li key={i}><b>{displayBookmarkUrl(a.title)}</b><small>{a.path.replace(/https?:\/\/\S+/gi, displayBookmarkUrl)}</small></li>
+                ))}
+                {relink.reused.length > limit && <li>
+                  <Button onClick={() => setLimit(limit + 100)}>{t('显示更多', '顯示更多', 'Show more')}</Button>
+                </li>}
+              </ul>
+            </>}
+          </> : <p id="counts">
             {t('匹配', '符合', 'Matched')} {preview.counts.matched} ·{' '}
             {t('保留新增项', '保留新增項目', 'Kept extras')} {preview.counts.retained} ·{' '}
             {t('待补回', '待補回', 'To restore')} {preview.counts.folders} {t('个文件夹', '個資料夾', preview.counts.folders === 1 ? 'folder' : 'folders')}{' '}
             · {preview.counts.bookmarks} {t('个书签', '個書籤', preview.counts.bookmarks === 1 ? 'bookmark' : 'bookmarks')}
-          </p>
+          </p>}
           {preview.additions.length > 0 && (
             <ul>
               {preview.additions.slice(0, limit).map((a, i) => (
@@ -302,7 +380,11 @@ function Recovery() {
                     checked={disabledOld}
                     onChange={(e) => setDisabledOld(e.target.checked)}
                   />
-                  {t(
+                  {relink ? t(
+                    '我确认这是原浏览器配置，旧扩展已停用或卸载。',
+                    '我確認這是原瀏覽器設定檔，舊擴充功能已停用或解除安裝。',
+                    'This is the original browser profile. The old extension is disabled or removed.',
+                  ) : t(
                     '我已停用旧扩展，仍保留原配置和备份。',
                     '我已停用舊擴充功能，仍保留原設定檔和備份。',
                     'I disabled the old extension and kept its data and backup.',
@@ -335,7 +417,7 @@ function Recovery() {
                   })
                 }
               >
-                {migration
+                {relink ? t('确认找回绑定', '確認找回綁定', 'Restore binding') : migration
                   ? t('确认迁移', '確認移轉', 'Confirm migration')
                   : t('确认恢复', '確認還原', 'Restore missing items')}
               </Button>

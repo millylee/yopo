@@ -14,6 +14,7 @@ mod sync;
 mod tray;
 #[cfg(unix)]
 mod unix;
+mod updates;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::Connection;
@@ -28,6 +29,15 @@ use std::{
 
 // Wire compatibility is independent of browser store release numbers.
 pub const PROTOCOL_VERSION: u32 = 1;
+
+fn annotate_build(response: &mut serde_json::Value) {
+    response["desktopUpdateVersion"] = 1.into();
+    response["buildChannel"] = env!("YOPO_BUILD_CHANNEL").into();
+    let id = env!("YOPO_BUILD_ID");
+    if !id.is_empty() {
+        response["buildId"] = id.into();
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Session {
@@ -46,6 +56,7 @@ pub struct App {
     dir: PathBuf,
     db: Mutex<Connection>,
     sync_lock: tokio::sync::Mutex<()>,
+    audit_gate: Mutex<sync::audit::Gate>,
     link_check: tokio::sync::Mutex<()>,
     session: Session,
     stop: tokio::sync::Notify,
@@ -63,6 +74,7 @@ impl App {
             dir: dir.to_path_buf(),
             db: Mutex::new(db),
             sync_lock: tokio::sync::Mutex::new(()),
+            audit_gate: Mutex::default(),
             link_check: tokio::sync::Mutex::new(()),
             session: Session {
                 port,

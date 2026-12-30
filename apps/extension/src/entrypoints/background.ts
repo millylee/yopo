@@ -4,7 +4,9 @@ import { Bridge, NativeDragPending, ProfileRecovery } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
-import { badge, nativeWatcher, storage } from '../adapters/runtime'
+import { badge, nativeWatcher, providers, send, storage } from '../adapters/runtime'
+import { auditLive, auditSync, type AuditScope, type SyncAudit } from '../adapters/syncAudit'
+import { hasManagementFolder, writebackTime } from '../adapters/syncHealth'
 import { cancelNavigationRefresh, observeNavigation, refreshNavigation } from '../adapters/navigationCache'
 import { captureRequest } from '../adapters/capture'
 import type { CaptureCommand } from '../navigation'
@@ -19,11 +21,13 @@ import {
 } from '@yopo/protocol'
 
 const alarm = 'yopo-reconcile'
+const retryAlarm = 'yopo-retry-capture'
 type Request = PopupRequest | { cmd: 'event' }
 
-async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
+async function readStatus(scopeIssue: Status['scopeIssue'], collecting = false): Promise<Status> {
   const {
     binding: b,
+    revision,
     publicConflict,
     transferVersion,
     transferJob,
@@ -39,6 +43,7 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
     attachJob,
   } = await storage.get([
     'binding',
+    'revision',
     'lastSync',
     'publicConflict',
     'transferVersion',
@@ -57,6 +62,11 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
   const spaces=b?.spaces.filter(s=>s.id===b.active || !s.archived)
     .sort((a,b)=>(ordered.get(a.id)??Infinity)-(ordered.get(b.id)??Infinity))
   return {
+    health: b ? {
+      collecting,
+      lastWriteback: writebackTime((await browser.storage.local.get('writeback')).writeback, b.clientId),
+      provider: providers.active(b.active, revision),
+    } : undefined,
     active: b?.active ?? joinJob?.initial[0]?.active,
     scope: b?.scope ?? 'local',
     spaces,
@@ -113,7 +123,14 @@ export default defineBackground(() => {
       watcher.stop()
       await badge('Ⅱ')
     }
-    const value = await readStatus(issue)
+    const value = await readStatus(issue, events.pending)
+    if (!value.active) {
+      // A store install has its own storage even in a previously connected
+      // profile. Do not re-import the existing bar or infer the old identity.
+      const orphaned = hasManagementFolder(await tracked.api.getTree())
+      value.health = { orphaned }
+      await badge(orphaned ? '?' : value.paused ? 'Ⅱ' : '')
+    }
     if (!issue && value.active && !value.job) {
       try {
         value.review = await bridge.nativeReview()
@@ -125,7 +142,7 @@ export default defineBackground(() => {
     return value
   }
   let queue: Promise<void> = Promise.resolve()
-  let scheduled: 'local' | 'refresh' | undefined
+  let scheduled: 'local' | 'refresh' | 'retry' | undefined
   function enqueue<T>(work: () => Promise<T>) {
     const task = queue.then(work)
     queue = task.then(
@@ -222,7 +239,9 @@ export default defineBackground(() => {
       events.complete()
       if (message.cmd === 'resume' && (await bridge.checkSource())) return await status()
       await storage.set(message.cmd === 'resume' ? { problem: null, paused: false } : { problem: null })
-      await watcher.start()
+      // A notification port can disappear after the operation committed.
+      // The periodic alarm still reconciles without replaying a popup command.
+      await watcher.start().catch(() => providers.reset())
       const result = await status()
       if (!result.scopeIssue) await badge(result.review ? '?' : '')
       if (!result.scopeIssue && !result.paused && !result.job && !result.review && !result.pending)
@@ -248,7 +267,7 @@ export default defineBackground(() => {
       throw error
     }
   }
-  function schedule(kind: 'local' | 'refresh' = 'refresh') {
+  function schedule(kind: 'local' | 'refresh' | 'retry' = 'refresh') {
     if (scheduled) {
       if (kind === 'refresh') scheduled = kind
       return
@@ -257,10 +276,22 @@ export default defineBackground(() => {
     void enqueue(async () => {
       // A manual sync or switch ahead of this timer may already have consumed
       // the same burst. Never discard an independent watcher or alarm refresh.
-      const consumed = scheduled === 'local' && !events.pending
+      const reason = scheduled
+      const consumed = reason === 'local' && !events.pending
       scheduled = undefined
       if (consumed) return
-      await run({ cmd: 'event' })
+      // A durable one-shot retry survives worker suspension and a short Host
+      // outage. It never authorizes an edit, consumes a review or wakes a
+      // deliberately stopped daemon. The regular alarm handles longer outages.
+      if (reason === 'retry' && !events.pending && !(await storage.get('outbox')).outbox?.length) return
+      try {
+        await run({ cmd: 'event' })
+      } catch {
+        if (reason === 'retry') return
+        const { outbox, paused, restoreJob } = await storage.get(['outbox', 'paused', 'restoreJob'])
+        if (outbox?.length && !paused && !restoreJob && !(await browser.alarms.get(retryAlarm)))
+          await browser.alarms.create(retryAlarm, { delayInMinutes: 0.5 })
+      }
     })
   }
 
@@ -274,15 +305,41 @@ export default defineBackground(() => {
     events.complete()
     await storage.set({ problem: null })
     await badge('')
-    await watcher.start()
+    await watcher.start().catch(() => providers.reset())
     return result
   }
-  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand, sender, respond) => {
+  let latestAudit: SyncAudit | undefined
+  browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand |
+    { cmd: 'syncAudit' } | { cmd: 'syncAuditLive'; ticket: string; confirmed: true }, sender, respond) => {
     if (sender.id !== browser.runtime.id) return false
     const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
     const fromRestore = sender.url === new URL('/restore.html', browser.runtime.getURL('/')).href
     if (!fromManager && !fromRestore && sender.url !== browser.runtime.getURL('/popup.html')) return false
     const action = async () => {
+      if (message.cmd === 'syncAudit') {
+        if (fromManager || fromRestore) throw new Error('请求来源无效。')
+        // Serialize with writes, but do not enter the sync pipeline. Reading
+        // status through the bridge could auto-pause or update a binding.
+        latestAudit = undefined
+        latestAudit = await auditSync(
+          async () => await browser.storage.local.get([
+            'binding', 'paused', 'job', 'joinJob', 'attachJob', 'transferJob', 'restoreJob',
+            'migrationJob', 'privateIndex', 'sourceSnapshot', 'nativeInput',
+          ]) as AuditScope,
+          () => tracked.api.getTree(), send,
+        ).catch(() => { throw new Error('无法完成只读核对。') })
+        return latestAudit
+      }
+      if (message.cmd === 'syncAuditLive') {
+        const audit = latestAudit
+        if (fromManager || fromRestore || message.confirmed !== true ||
+            !audit?.ticket || message.ticket !== audit.ticket) throw new Error('核对已失效。')
+        const { binding } = await storage.get('binding')
+        if (audit !== latestAudit || binding?.active !== audit.active) throw new Error('核对已失效。')
+        const result = await auditLive(audit, send).catch(() => ({ error: 'retry' as const }))
+        if (audit !== latestAudit) throw new Error('核对已失效。')
+        return result
+      }
       if (message.cmd === 'captureCheck' || message.cmd === 'captureSave') {
         if (fromManager || fromRestore) throw new Error('请求来源无效。')
         await events.ready
@@ -304,7 +361,10 @@ export default defineBackground(() => {
       } else if (!fromManager && !fromRestore) return run(message)
       throw new Error('请求来源无效。')
     }
-    enqueue(action).then(
+    // A slow provider must not block native edits, pause or recovery. The
+    // daemon checks the revision both before and after this independent GET.
+    const task = message.cmd === 'syncAuditLive' ? action() : enqueue(action)
+    task.then(
       (result) => respond({ result }),
       (error) => respond({ error: error.message }),
     )
@@ -314,6 +374,8 @@ export default defineBackground(() => {
     if (area !== 'local') return
     events.sourceChanged(changes)
     const next = changes.binding?.newValue, previous = changes.binding?.oldValue
+    if (isObject(previous) && (!isObject(next) || next.clientId !== previous.clientId ||
+        next.active !== previous.active)) latestAudit = undefined
     if (changes.paused?.newValue || changes.navigationBlocked?.newValue ||
         changes.dashboardPublic?.newValue === false ||
         (isObject(previous) && (!isObject(next) || next.clientId !== previous.clientId ||
@@ -329,6 +391,7 @@ export default defineBackground(() => {
   api.onImportEnded?.addListener(() => events.importEnded())
   browser.alarms.onAlarm.addListener((e) => {
     if (e.name === alarm) schedule()
+    if (e.name === retryAlarm) schedule('retry')
   })
   browser.runtime.onStartup.addListener(() => schedule())
   browser.runtime.onInstalled.addListener(() => schedule())

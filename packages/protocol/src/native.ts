@@ -1,4 +1,4 @@
-import type { BoundSpace, Space, NodeRecord, Change } from './library.ts'
+import type { BuildInfo, DesktopUpdate, BoundSpace, Space, NodeRecord, Change } from './library.ts'
 import type { NavigationOffline, NavigationCapture, NavigationOfflineResult, NavigationResult } from './navigation.ts'
 
 // The browser adapter translates browser-specific flags and root names only.
@@ -62,17 +62,49 @@ export interface BackupRequest {
   backup: { before: NativeNode[]; binding: InitialBinding | Binding }
 }
 
+// Only local root IDs are sent to the host. The old snapshot stays on disk.
+export interface BindingLookup {
+  action: 'lookupBinding'
+  bar: string
+  other: string
+  store: string
+  folders: string[]
+}
+
+export interface BindingProof {
+  ok: true
+  at: number
+  clientId: string
+  active: string
+  archive: string
+  fixed: string[]
+  spaces: [string, string][]
+  links: [string, string][]
+  beforeDigest: string
+  recordsDigest: string
+}
+
 export type NativeRequest =
+  | { action: 'syncAudit'; spaceId: string; offset: number; revision?: number; wake: false }
+  | { action: 'syncAuditLive'; ticket: string; confirmed: true; wake: false }
+  | BindingLookup
   | NavigationOffline
   | NavigationCapture
-  | { action: 'hostInfo' }
+  | { action: 'hostInfo'; wake?: false }
+  | { action: 'checkDesktopUpdate'; wake: false }
   | { action: 'open' }
   | { action: 'state'; offset: number; wake: boolean }
   | { action: 'watch'; revision: number; wake: boolean }
   | BackupRequest
   | ApplyRequest
 
-export interface RemoteState {
+export interface HostInfo extends BuildInfo {
+  ok: true
+  hostVersion: string
+  protocolVersion?: number
+}
+
+export interface RemoteState extends BuildInfo {
   navigationVersion?: number
   navigationRevision?: number
   protocolVersion?: number
@@ -87,10 +119,12 @@ export interface RemoteState {
 }
 
 export type NativeResponse =
+  | BindingProof
   | NavigationOfflineResult
   | NavigationResult
   | { ok: false; error: string }
-  | { ok: true; hostVersion: string; protocolVersion?: number }
+  | HostInfo
+  | DesktopUpdate
   | { ok: true; url: string }
   | { ok: true; status: 'committed' | 'queued'; revision?: number }
   | ({ ok: true } & RemoteState)

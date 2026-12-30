@@ -1,5 +1,7 @@
 //! Host process: native messaging frames in, authenticated loopback commands out.
 //! No logs on stdout. The separate inbox can accept operations without starting the daemon.
+mod lookup;
+
 use crate::{App, Session, model::check_id, server::MAX, store};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params};
@@ -183,12 +185,30 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     // The setup check only proves that the browser can launch this Host.
     // Never wake the daemon, read the library, or trigger a sync for it.
     if action == "hostInfo" {
-        return Ok(json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION"),
-            "protocolVersion":crate::PROTOCOL_VERSION}));
+        let mut info = json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION"),
+            "protocolVersion":crate::PROTOCOL_VERSION});
+        crate::annotate_build(&mut info);
+        return Ok(info);
     }
     if protocol.is_some_and(|p| p != crate::PROTOCOL_VERSION) {
         return Ok(json!({"ok":false,"protocolVersion":crate::PROTOCOL_VERSION,
             "error":"扩展与本机程序协议不兼容，未提交改动。请先升级并核对备份。"}));
+    }
+    if action == "checkDesktopUpdate" {
+        ensure!(!wake_allowed, "更新检查不能唤醒本机服务。");
+        return crate::updates::check(&req).await;
+    }
+    if action == "lookupBinding" {
+        return lookup::find(dir, &req);
+    }
+    // Diagnostics are strictly read-only, even if stopped was not recorded
+    // (crash or a clean profile). Never enter the wake or durable inbox path.
+    if action == "syncAuditLive" {
+        ensure!(!wake_allowed, "联网核对不能唤醒本机服务");
+        return send(dir, &req).await.context("未连接本机服务");
+    }
+    if action == "syncAudit" {
+        return send(dir, &req).await.context("未连接本机服务");
     }
     ensure!(
         matches!(

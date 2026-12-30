@@ -21,9 +21,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("YOPO_TEST_EXTENSION", PROJECT / ".output" / "chrome-mv3")).resolve()
 
 
-def isolated_copy(work):
+def isolated_copy(work, build=BUILD):
     extension = work / "extension"
-    shutil.copytree(BUILD, extension)
+    shutil.copytree(build, extension)
     manifest_path = extension / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf8"))
     assert manifest["manifest_version"] == 3

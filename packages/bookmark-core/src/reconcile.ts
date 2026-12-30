@@ -1,6 +1,7 @@
 import { PUBLIC_SPACE, hasPublicSpace } from '@yopo/protocol'
 import { childrenOf, equal, findNode, fixed, publicRoots, requireSafe, safeUrl, simulate } from './tree.ts'
 import { partition, protectCopies, signature } from './sources.ts'
+import { overlapURLs, seedTree } from './folderMerge.ts'
 import type {
   Binding,
   BoundSpace,
@@ -23,31 +24,16 @@ function byOrder(a: NodeRecord, b: NodeRecord): number {
 const canonical = (url: string): string => (url ? new URL(url).href : '')
 const under = (b: Binding, space: BoundSpace): string => (space.id === b.active ? b.bar : space.folder)
 
-// Enrolment can see the same subtree via the browser and an already populated
-// daemon. Only match complete, ordered trees in active or public space. Consume
-// each logical ID once, preserving repeated URLs at distinct positions.
+// Partial trees arrive pre-linked from the reviewed join. The remaining
+// matches must be complete, ordered trees. Consume each logical ID once.
 function matchSeed(board: NativeNode[], b: Binding, seed: NodeRecord[], publicSeed = false): Binding {
   const shared = publicSeed && !b.spaces.some((s) => s.id === PUBLIC_SPACE)
   const linked = new Set([...b.links, ...(b.peer?.links ?? [])].map((l) => l.node.id))
-  const children = new Map<string | null, NodeRecord[]>()
-  for (const row of seed) {
-    if ((row.spaceId !== b.active && (!shared || row.spaceId !== PUBLIC_SPACE)) || row.deletedAt !== null)
-      continue
-    const values = children.get(row.parentId) ?? []
-    values.push(row)
-    children.set(row.parentId, values)
-  }
-  for (const group of children.values()) group.sort(byOrder)
-  children.get(null)?.sort((a, b) => Number(b.spaceId === PUBLIC_SPACE) - Number(a.spaceId === PUBLIC_SPACE))
-  const records = new Map(seed.map((n) => [n.id, n]))
-  function shape(n: NodeRecord, depth = 0): NativeNode {
-    requireSafe(depth <= 128, '初始书签层级无效。')
-    const { id, title } = n
-    if (n.type === 'bookmark') return { id, title, url: canonical(n.url) }
-    return { id, title, children: (children.get(id) ?? []).map((child) => shape(child, depth + 1)) }
-  }
+  const { roots, shape, records } = seedTree(seed.filter((n) =>
+    n.spaceId === b.active || (shared && n.spaceId === PUBLIC_SPACE)))
+  roots.sort((a, b) => Number(b.spaceId === PUBLIC_SPACE) - Number(a.spaceId === PUBLIC_SPACE))
   const available = new Map<string, NativeNode[]>()
-  for (const row of children.get(null) ?? []) {
+  for (const row of roots) {
     if (linked.has(row.id)) continue
     const node = shape(row),
       key = signature(node, false)
@@ -81,9 +67,17 @@ function matchSeed(board: NativeNode[], b: Binding, seed: NodeRecord[], publicSe
 function collectOne(
   board: NativeNode[],
   b: Binding,
-  { approved = [], seed = [] }: CaptureOptions = {},
+  { approved = [], seed }: CaptureOptions = {},
+  enrolling = !!seed,
 ): Capture {
   const prev = new Map(b.links.map((link) => [link.native, link.node]))
+  const positions = new Map(b.links.map((link, i) => [link.native, i]))
+  const lastSort = new Map<string, number>()
+  const group = (space: string, parent: string | null) => space + ':' + (parent ?? '')
+  for (const row of seed ?? []) {
+    const key = group(row.spaceId, row.parentId)
+    lastSort.set(key, Math.max(lastSort.get(key) ?? 0, row.sort))
+  }
   const links: Link[] = []
   const changes: Change[] = []
 
@@ -107,23 +101,26 @@ function collectOne(
       }
       return { child, before, after }
     })
-    let last = 0
-    if (!parentId && seed.length) {
-      for (const row of seed) {
-        if (!row.parentId && row.spaceId === spaceId) last = Math.max(last, row.sort)
-      }
-    }
+    let last = lastSort.get(group(spaceId, parentId)) ?? 0
     // Keep sort keys for simple appends. Rebalance if an insertion changed
     // the relative order of existing siblings.
     let previous: NodeRecord | undefined
     let needsReorder = false
-    for (const { before, after } of items) {
+    let previousPosition = -1
+    let moved = false
+    for (const { child, before, after } of items) {
       if (!before || before.parentId !== parentId) after.sort = last + 1024
+      const position = positions.get(child.id) ?? -1
+      if (position <= previousPosition || before?.parentId !== parentId) moved = true
+      previousPosition = position
       if (previous && byOrder(previous, after) >= 0) needsReorder = true
       previous = after
-      last = after.sort
+      last = enrolling ? Math.max(last, after.sort) : after.sort
     }
-    if (needsReorder)
+    // A newly joined browser can have a different order from the daemon.
+    // Keep its additional items at the end until the first projection, even
+    // across a worker restart. Only a subsequent native reorder is an edit.
+    if (!enrolling && moved && needsReorder)
       items.forEach(({ after }, i) => {
         after.sort = (i + 1) * 1024
       })
@@ -173,7 +170,7 @@ export function collect(board: NativeNode[], binding: Binding, options: CaptureO
     collectOne(board, source, {
       seed,
       approved: source.links.filter((l) => approved.has(l.node.id)).map((l) => l.node.id),
-    })
+    }, !!options.seed)
   const primary = capture(b, options.seed ?? [])
   if (b.accountOffline) return primary
   const cohort = capture(peer, [
@@ -197,6 +194,58 @@ export function collect(board: NativeNode[], binding: Binding, options: CaptureO
   return { changes, binding: { ...primary.binding, peer: cohort.binding } }
 }
 
+const partialFixed = '固定目录与空间目录部分重合。请在浏览器中核对同名目录，移至其他书签或更名后再同步。'
+
+// Both physical sources share a visible toolbar. Do not let a fresh local
+// projection ignore a private account folder (or vice versa).
+function fixedRoots(board: NativeNode[], b: Binding, offlineAccount?: NativeNode[]) {
+  const pinned = new Map<string, number>()
+  const privateFolders = new Map<string, NativeNode[]>()
+  for (const source of b.peer && (!b.accountOffline || offlineAccount) ? [b, b.peer] : [b]) {
+    const ids = new Set(source.fixed)
+    if (!ids.size) continue
+    const inventory = source === b.peer && b.accountOffline && offlineAccount ? offlineAccount : board
+    for (const item of childrenOf(inventory, source.bar)) {
+      if (!ids.has(item.id)) continue
+      const k = signature(item)
+      pinned.set(k, (pinned.get(k) ?? 0) + 1)
+      if (item.children) {
+        const existing = privateFolders.get(item.title) ?? []
+        existing.push(item)
+        privateFolders.set(item.title, existing)
+      }
+    }
+  }
+  return { pinned, privateFolders }
+}
+
+// Check both sides of the switch. A previous version may already have
+// materialised a conflicting subtree in the destination's parking folder.
+// Nothing in this check creates, retires, or adopts any of its IDs.
+export function checkSwitchFolders(
+  board: NativeNode[], b: Binding, target: string, remote?: RemoteState, offlineAccount?: NativeNode[],
+) {
+  const { pinned, privateFolders } = fixedRoots(board, b, offlineAccount)
+  if (!privateFolders.size) return false
+  function verify(root: NativeNode) {
+    const peers = root.children && privateFolders.get(root.title)
+    if (!peers || pinned.has(signature(root))) return
+    requireSafe(!peers.some(folder => overlapURLs(folder, root)), partialFixed)
+  }
+  for (const side of b.peer && !b.accountOffline ? [b, b.peer] : [b]) {
+    const parked = side.spaces.find(s => s.id === target)
+    if (parked && side.active !== target) childrenOf(board, parked.folder).forEach(verify)
+  }
+  if (remote) {
+    const shared = hasPublicSpace(remote)
+    const { roots, shape } = seedTree(remote.nodes.filter(n =>
+      n.spaceId === target || (shared && n.spaceId === PUBLIC_SPACE)))
+    for (const root of roots)
+      if (root.type === 'folder' && privateFolders.has(root.title)) verify(shape(root))
+  }
+  return true
+}
+
 // Project daemon data outside the space-switch transaction. Remote tombstones
 // move only the root of the retired subtree into the local archive.
 export function projection(
@@ -205,11 +254,12 @@ export function projection(
   remote: RemoteState,
   offlineAccount?: NativeNode[],
 ): Plan {
-  if (!b.peer) return projectOne(board, b, remote)
+  const inventory = fixedRoots(board, b, offlineAccount)
+  if (!b.peer) return projectOne(board, b, remote, inventory)
   const { local, account } = partition(b, remote.nodes)
-  const main = projectOne(board, b, { ...remote, nodes: local }, offlineAccount)
+  const main = projectOne(board, b, { ...remote, nodes: local }, inventory)
   if (b.accountOffline) return main
-  const peer = projectOne(board, b.peer, { ...remote, nodes: account })
+  const peer = projectOne(board, b.peer, { ...remote, nodes: account }, inventory)
   return { steps: [...main.steps, ...peer.steps], binding: { ...main.binding, peer: peer.binding } }
 }
 
@@ -217,7 +267,7 @@ function projectOne(
   board: NativeNode[],
   b: Binding,
   remote: RemoteState,
-  offlineAccount?: NativeNode[],
+  { pinned, privateFolders }: ReturnType<typeof fixedRoots>,
 ): Plan {
   const tree = structuredClone(board)
   const rows = new Map(remote.nodes.map((n) => [n.id, n]))
@@ -251,16 +301,6 @@ function projectOne(
   for (const siblings of children.values()) siblings.sort(byOrder)
   // A fixed entry can already display a daemon record after an HTML restore.
   // Don't create another native copy or confer ownership of the fixed one.
-  const pinned = new Map<string, number>()
-  for (const source of b.peer && (!b.accountOffline || offlineAccount) ? [b, b.peer] : [b]) {
-    const ids = new Set(source.fixed)
-    const inventory = source === b.peer && b.accountOffline && offlineAccount ? offlineAccount : board
-    for (const item of childrenOf(inventory, source.bar)) {
-      if (!ids.has(item.id)) continue
-      const k = signature(item)
-      pinned.set(k, (pinned.get(k) ?? 0) + 1)
-    }
-  }
   function alreadyVisible(root: NodeRecord, remaining: Map<string, number>) {
     if (!remaining.size || current.has(root.id)) return false
     let size = 0,
@@ -272,8 +312,19 @@ function projectOne(
         ? { id: n.id, title: n.title, children: (children.get(key(n.spaceId, n.id)) ?? []).map(shape) }
         : { id: n.id, title: n.title, url: canonical(n.url) }
     }
-    const k = signature(shape(root))
+    const expected = shape(root)
+    const k = signature(expected)
     const copies = remaining.get(k) ?? 0
+    // An exact, unselected folder may have diverged since enrolment. Its
+    // browser ID remains private. Never materialize another copy alongside it.
+    if (!copies && !mapped && root.type === 'folder' &&
+        privateFolders.get(root.title)?.some((folder) => overlapURLs(folder, expected))) {
+      // Delay only a wholly unmapped, hidden subtree. Other spaces remain
+      // usable, and a later rename can clear the conflict without data loss.
+      requireSafe(root.spaceId !== b.active && !(unified && root.spaceId === PUBLIC_SPACE), partialFixed)
+      count -= size
+      return true
+    }
     if (!copies || mapped) return false
     remaining.set(k, copies - 1)
     count -= size

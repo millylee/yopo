@@ -16,7 +16,7 @@ from management_smoke import ROOT, daemon, isolated_copy, profile
 
 
 @contextmanager
-def target_browser(pw, user_data, extension, host, old_origin):
+def target_browser(pw, user_data, extension, host, old_origin, *, same_id=False):
     context = pw.chromium.launch_persistent_context(
         user_data, executable_path=os.getenv("YOPO_TEST_CHROMIUM") or pw.chromium.executable_path,
         headless=True, args=[
@@ -28,7 +28,7 @@ def target_browser(pw, user_data, extension, host, old_origin):
         context.set_default_timeout(12000)
         worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
         origin = worker.url.rsplit("/", 1)[0]
-        assert origin.startswith("chrome-extension://") and origin != old_origin
+        assert origin.startswith("chrome-extension://") and (origin == old_origin) == same_id
         popup = context.new_page()
         popup.expose_function("testFrame",host)
         popup.goto(origin + "/popup.html")
@@ -48,8 +48,14 @@ def target_browser(pw, user_data, extension, host, old_origin):
             if(name!=="app.yopo.native")throw Error("Unexpected native host")
             return api.sendMessage({testFrame:request})
           }
+          const original={}
           for(const key of ['create','move','remove','removeTree','update']){
+            original[key]=chrome.bookmarks[key]
             chrome.bookmarks[key]=async ()=>{throw Error("No bookmark writes allowed in this migration")}
+          }
+          // Only the recovery-and-resume test enables writes, after verifying a paused binding.
+          self.enableTestSync=()=>{
+            for(const key of ['create','move','update']) chrome.bookmarks[key]=original[key]
           }
         }""")
         manager=context.new_page()

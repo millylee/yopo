@@ -68,7 +68,21 @@ test('installer handshake proves host registration without starting a daemon or 
   const result=a.native({action:'hostInfo'})
   assert.equal(result.ok,true)
   assert.match(result.hostVersion,/^\d+\.\d+\.\d+/)
+  assert.equal(result.desktopUpdateVersion,1)
+  assert(['local','preview','release'].includes(result.buildChannel))
+  if (result.buildId || result.buildChannel !== 'local') assert.match(result.buildId,/^[a-f0-9]{8}$/i)
   for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
+})
+
+test('desktop update rejects caller-controlled URLs before any request or service wake',async t=>{
+  const a=profile(t)
+  const invalid={action:'checkDesktopUpdate',endpoint:'https://example.invalid/private'}
+  assert.equal(a.native({...invalid,wake:false}).ok,false)
+  assert.equal(a.native({action:'checkDesktopUpdate',wake:true}).ok,false)
+  for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
+  await a.start()
+  assert.equal((await a.send()).desktopUpdateVersion,1)
+  assert.equal((await a.request(invalid)).ok,false)
 })
 
 function bookmark(id,spaceId='work'){
@@ -1247,6 +1261,16 @@ test('native and local HTTP protocol negotiation preserves legacy queues and ref
   const state=a.native({action:'state',protocolVersion:1})
   assert.equal(state.protocolVersion,1)
   assert.equal(state.daemonVersion,info.hostVersion)
+  const web = await a.send()
+  for (const key of ['buildChannel','buildId']) {
+    assert.equal(state[key], info[key])
+    assert.equal(web[key], info[key])
+  }
+  assert.equal(state.syncHealth,undefined)
+  const health=a.native({action:'state',includeSyncHealth:true,protocolVersion:1}).syncHealth
+  assert.deepEqual(health.find(s=>s.spaceId==='work'),{spaceId:'work',kind:'local',lastSync:null,status:'local'})
+  assert.deepEqual(a.native({action:'watch',revision:-1,wake:false,includeSyncHealth:true}).syncHealth,health)
+  assert.equal((await a.send()).syncHealth,undefined)
   const response=await fetch(a.base+'/api/command',{
     method:'POST',headers:{'X-Yopo':'1','X-Yopo-Protocol':'77','Content-Type':'application/json'},body:JSON.stringify(op)
   })

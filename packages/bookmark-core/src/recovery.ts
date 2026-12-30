@@ -6,13 +6,14 @@ import {
   type RecoveryRequest,
   type RecoveryResult,
 } from '@yopo/protocol'
-import type { NativeClient } from '@yopo/sdk'
-import type { Binding, BookmarksApi, NativeNode, RemoteState, StorageApi, StorageState } from './types.ts'
+import { NativeRejection, type NativeClient } from '@yopo/sdk'
+import type { Binding, BookmarksApi, BridgeOptions, Link, NativeNode, RemoteState, StorageApi, StorageState } from './types.ts'
 import { boardFrom, canManage, childrenOf, equal, findNode, requireSafe, safeUrl } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 import { snapshotSources } from './sources.ts'
-import { snapshotPrivate } from './privacy.ts'
+import { guardCapture, snapshotPrivate } from './privacy.ts'
 import { rememberLocations, reviewContext } from './nativeReview.ts'
+import { locateBinding } from './bindingLookup.ts'
 
 interface ProfileFile {
   format: 'yopo-native-v1'
@@ -40,12 +41,15 @@ export interface RecoveryPlan {
   before: NativeNode[]
   additions: Addition[]
   revision: number
+  reused?: Link[]
 }
 
 const keys = [
   'binding',
   'paused',
   'restorePreview',
+  'restoreBackup',
+  'relinkPending',
   'restoreJob',
   'restoreProgress',
   'transferJob',
@@ -68,6 +72,7 @@ const keys = [
 const stale = '原生书签或服务版本已变化，请重新预览。'
 const unsafe = '原生目录、来源或绑定身份不一致。请确认使用的是原浏览器配置文件。'
 const dirty = '请先完成待处理任务和离线同步，再暂停扩展进行操作。'
+const reviewAgain = '找回绑定后书签已变化。请在「恢复与迁移」重新核对首次同步。'
 const invalid = '无法识别这份书签备份。请使用 Yopo 原生备份 JSON。'
 const sides = (b: Binding) => (b.peer ? [b, b.peer] : [b])
 const digest = async (value: unknown) =>
@@ -363,6 +368,65 @@ function relink(b: Binding, ids: Map<string, string>) {
   return next
 }
 
+// A confirmed relink stays paused until the user resumes. The browser and
+// daemon may have diverged again in between. Keep the old mapping untouched
+// until a revision-checked insert is acknowledged, including across restarts.
+export async function resumeRelink(
+  api: BookmarksApi, storage: StorageApi, client: NativeClient, beforeCapture: BridgeOptions['beforeCapture'],
+) {
+  const s = await storage.get(keys)
+  const {binding, relinkPending: gate} = s
+  const before = s.restoreBackup?.before
+  requireSafe(s.paused && binding && gate && before && !s.missing?.length && !pending(s) &&
+    binding.scope === 'local' && !binding.peer && !binding.accountOffline, reviewAgain)
+  const read = async () => {
+    const tree = await api.getTree()
+    requireSafe(!tree[0]?.children?.some(n => n.syncing || n.source === 'firefox') &&
+      equal(before, boardFrom(tree, binding)) && gate.fingerprint === await fingerprint(api, binding), reviewAgain)
+    validatePosition(tree, binding)
+    await guardCapture(storage, binding, tree, before)
+    await beforeCapture?.(tree, binding)
+    return tree
+  }
+  const tree = await read()
+  let attempt = gate.attempt
+  if (!attempt) {
+    const verified = await locateBinding(tree, indexTree(tree), api, client, validateBinding, gate)
+    requireSafe(equal(binding, verified.binding) && equal(before, verified.before) &&
+      equal(gate.reused, verified.matches) && verified.remote.transferVersion === 1, reviewAgain)
+    attempt = {
+      after: verified.after,
+      request: {
+        action: 'apply', transfer: true, revision: verified.revision, id: crypto.randomUUID(),
+        clientId: binding.clientId, changes: verified.changes,
+      },
+    }
+    if (verified.changes.length) await storage.set({relinkPending: {...gate, attempt}})
+  }
+  const {request, after} = attempt
+  requireSafe(request.transfer === true && request.clientId === binding.clientId &&
+    request.changes.every(c => !c.before && c.after.deletedAt === null && c.after.spaceId === binding.active), reviewAgain)
+  await read()
+  if (request.changes.length) {
+    try {
+      const result = await client.request({...request, wake:true})
+      requireSafe(result.status === 'committed', reviewAgain)
+    } catch (e) {
+      // A lost response may be a commit. Only a definite rejection permits
+      // discarding the operation ID and creating a new plan.
+      if (!(e instanceof NativeRejection)) throw e
+      await storage.set({relinkPending:{fingerprint: gate.fingerprint, reused: gate.reused}})
+      throw new Error(reviewAgain)
+    }
+  }
+  const remote = await client.state()
+  requireSafe(request.changes.length || remote.revision === request.revision, reviewAgain)
+  validateRemote(after, remote)
+  await read()
+  await storage.set({binding: after, relinkPending: null, restorePreview:null})
+  return { board: before, binding: after, remote }
+}
+
 export class ProfileRecovery {
   private readonly api: BookmarksApi
   private readonly storage: StorageApi
@@ -383,6 +447,7 @@ export class ProfileRecovery {
       bound: !!s.binding,
       paused: !!s.paused,
       pending: pending(s),
+      ...(s.relinkPending ? {relinkPending: true} : {}),
       extensionId: this.extensionId,
       ...(s.restoreJob && s.restoreProgress
         ? { resume: { done: s.restoreProgress.created.length, total: s.restoreJob.additions.length } }
@@ -401,6 +466,9 @@ export class ProfileRecovery {
       return this.perform(s.restoreJob, s.restoreProgress)
     }
     requireSafe(!pending(s) && (!s.binding || s.paused), dirty)
+    if (s.relinkPending)
+      requireSafe((message.cmd === 'recoveryPreview' && 'discover' in message) ||
+        (message.cmd === 'recoveryApply' && s.restorePreview?.preview.mode === 'relink'), reviewAgain)
     if (message.cmd === 'recoveryExport') {
       const b = s.binding
       requireSafe(b && !b.accountOffline && !s.missing?.length, dirty)
@@ -425,6 +493,12 @@ export class ProfileRecovery {
     }
     if (message.cmd === 'recoveryPreview') {
       await this.storage.set({ restorePreview: null })
+      if ('discover' in message) {
+        requireSafe(message.discover === true, unsafe)
+        const plan = await this.lookup(s)
+        await this.storage.set({ restorePreview: plan })
+        return plan.preview
+      }
       const file = parseFile(message.text, s.binding)
       const migrating = !s.binding
       const b = s.binding ?? file.binding
@@ -490,6 +564,10 @@ export class ProfileRecovery {
       stale,
     )
     const plan = s.restorePreview
+    if (plan.preview.mode === 'relink') {
+      requireSafe(message.previousDisabled === true, unsafe)
+      return this.relink(s, plan)
+    }
     const migrating = plan.preview.mode === 'migrate'
     requireSafe(
       migrating ? !s.binding && message.previousDisabled === true : equal(plan.binding, s.binding),
@@ -526,6 +604,63 @@ export class ProfileRecovery {
       paused: true,
     })
     return this.perform(plan, progress)
+  }
+
+  private async lookup(s: StorageState): Promise<RecoveryPlan> {
+    requireSafe(!s.missing?.length && !s.migrationBackup && !s.sourceBackup && !s.sourceSnapshot && !pending(s), dirty)
+    if (s.relinkPending) requireSafe(s.binding && s.paused, dirty)
+    else requireSafe(!s.binding && !s.initialBackup && !s.privateIndex && !s.misplacedIndex, dirty)
+    const tree = await this.api.getTree()
+    const {binding, before, revision, relink, matches} = await locateBinding(
+      tree, indexTree(tree), this.api, this.client, validateBinding, s.relinkPending,
+    )
+    validatePosition(tree, binding)
+    const stamp = await fingerprint(this.api, binding)
+    requireSafe(stamp, unsafe)
+    if (s.relinkPending) {
+      requireSafe(s.relinkPending.fingerprint === stamp && equal(binding, s.binding), unsafe)
+      await guardCapture(this.storage, binding, tree, before)
+    }
+    return {
+      binding, before, revision, fingerprint: stamp, additions: [], reused: matches,
+      preview: {
+        kind: 'recovery', mode: 'relink', token: crypto.randomUUID(), sourceId: '',
+        scope: 'local', dual: false, active: binding.spaces.find(space => space.id === binding.active)!.name,
+        counts: { folders: 0, bookmarks: 0, matched: binding.links.length, retained: relink.uploads.length },
+        conflicts: [], additions: [], relink,
+      },
+    }
+  }
+
+  // Re-check the old proof, live mapping, profile incarnation and exact additions.
+  // Never import a legacy job or seed a capture during recovery. The user's
+  // separate Resume action runs the regular bidirectional reconciliation.
+  private async relink(s: StorageState, plan: RecoveryPlan): Promise<ProfileState> {
+    const latest = await this.lookup(s)
+    requireSafe(plan.fingerprint === latest.fingerprint && plan.revision === latest.revision &&
+      equal(plan.binding, latest.binding) && equal(plan.before, latest.before) &&
+      equal(plan.reused, latest.reused) && equal(plan.preview.relink, latest.preview.relink), stale)
+    const {binding, before} = latest
+    const privateIndex = await snapshotPrivate(this.storage, binding, before)
+    const misplacedIndex = await rememberLocations(this.storage, binding, before, undefined,
+      {type: 'repair', binding, before, steps: [], at: Date.now()})
+    const state = await this.storage.get(keys)
+    requireSafe(!pending(state) && equal(state.binding,s.binding) && equal(state.relinkPending,s.relinkPending) &&
+      state.restorePreview?.preview.token === plan.preview.token, stale)
+    const tree = await this.api.getTree()
+    validatePosition(tree, binding)
+    requireSafe(!tree[0]?.children?.some(n => n.syncing) && equal(boardFrom(tree, binding), before), stale)
+    const at = Date.now()
+    await this.storage.set({
+      binding, privateIndex, misplacedIndex, paused: true, problem: null, missing: [],
+      relinkPending: {fingerprint: plan.fingerprint, reused: plan.reused ?? []},
+      restorePreview: null, preview: null, migrationPreview: null, movePreview: null,
+      initialBackup: { at, binding, bar: before[0]! },
+      restoreBackup: { at, before },
+      fixedBackup: { clientId: binding.clientId, at,
+        nodes: childrenOf(before, binding.bar).filter(n => binding.fixed.includes(n.id)) },
+    })
+    return { ...(await this.status()), migrated: true }
   }
 
   private async perform(

@@ -4,6 +4,7 @@ import type {
   Binding,
   Change,
   InitialBinding,
+  Link,
   NativeNode,
   NativeRequest,
   NodeRecord,
@@ -137,6 +138,7 @@ export interface SourceSnapshot {
 
 export interface JoinJob {
   initial: InitialBinding[]
+  seedLinks?: Record<string, Binding['links']>
   old?: Binding
   oldBoard?: NativeNode[]
   before: NativeNode[]
@@ -174,6 +176,11 @@ export interface MisplacedIndex {
 }
 
 export interface StorageState {
+  relinkPending?: {
+    fingerprint: string
+    reused: Link[]
+    attempt?: { request: ApplyRequest; after: Binding }
+  } | null
   restoreJob?: import('./recovery.ts').RecoveryPlan | null
   restorePreview?: import('./recovery.ts').RecoveryPlan | null
   restoreProgress?: { created: string[]; inFlight: boolean } | null
@@ -211,6 +218,7 @@ export interface StorageState {
     otherId: string
     sources?: SourcePreview[]
     protectedIds?: string[]
+    folderMatches?: import('@yopo/protocol').FolderMatch[]
     joining?: Binding
     oldBoard?: NativeNode[]
     revision?: number

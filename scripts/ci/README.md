@@ -13,6 +13,12 @@ Actions 临时制品保留 14 天。受保护的新版本标签还会产生独�
 
 运行 `uv run --no-project python -m unittest discover -s scripts/ci -p "test_*.py"` 检查版本、附件、三家接口的模拟响应和重试保护。在 `main` 上手动运行工作流，填写 `rehearsal_tag` 可演练打包，不创建标签、Release 或商店提交。
 
+### 浏览器同步回归
+
+Windows 手动构建和受保护标签构建复用生成商店图片时安装的 Chromium，先在临时配置中验证卸载重装、绑定交接、目录合并、三端核对、离线回写、账户来源切换及多配置共享，再打包。任一脚本失败会阻止后续发布。各测试只使用合成数据，移除临时扩展的 Native Messaging 权限后由测试进程转发消息，不读取当前用户的浏览器注册。
+
+账户来源切换使用模拟事件，未登录 Google。Chromium 和 Firefox 的跨浏览器测试还需要本机的 Firefox 和 GeckoDriver，运行方法见[扩展联调说明](../../apps/extension/README.md)。
+
 ## 发布一键安装清单
 
 构建和商店提审都不会自动把任意提交推给已经安装的用户。`yopo update` 只接受维护者签过的官网清单。安装脚本通过 HTTPS 首次获取，用户可在执行前查看源码。SHA-256 校验与清单验签保护安装包，不能替代对初始脚本来源的信任，也不等同于平台代码签名或 Apple 公证。

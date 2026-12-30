@@ -34,8 +34,24 @@ def api(origin, **payload):
         return result
 
 
+def stage_build(work, binary):
+    # Replace the private test executable by name. Windows can keep the
+    # previous image mapped after process exit and reject an in-place copy.
+    staged = work / (EXE + ".next")
+    shutil.copy2(binary, staged)
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            staged.replace(work / EXE)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 1224) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
 def seed(work, binary, rows):
-    shutil.copy2(binary, work / EXE)
+    stage_build(work, binary)
     with daemon(work) as base:
         api(base, action="preferences", syncPaused=True, locale="zh-CN")
         api(base, action="configure", spaceId="home", kind="local")
@@ -57,7 +73,8 @@ def exercise(work, browser, binary, prior):
     with daemon(work) as base:
         api(base, action="snapshot")
         before = api(base)
-    shutil.copy2(binary, work / EXE)
+    if prior:
+        stage_build(work, binary)
     with daemon(work) as base, browser.new_context(service_workers="block") as context:
         errors = []
         actions = []
@@ -155,14 +172,14 @@ def exercise(work, browser, binary, prior):
         assert api(base, action="navigationMeta")["items"] == meta["items"]
         assert api(base)["nodes"] == before["nodes"] and not errors
     if prior:
-        shutil.copy2(prior, work / EXE)
+        stage_build(work, prior)
         with daemon(work) as base:
             state = api(base)
             assert state["nodes"] == before["nodes"] and state["sync"] == before["sync"]
             node = next(n for n in state["nodes"] if n["id"] == "project")
             api(base, action="apply", clientId="old", id="legacy-edit", changes=[
                 {"before": node, "after": {**node, "title": "Renamed"}}])
-        shutil.copy2(binary, work / EXE)
+        stage_build(work, binary)
     with daemon(work) as base:
         reloaded = api(base, action="navigationMeta")
         assert reloaded["items"] == meta["items"] and reloaded["pins"] == meta["pins"]

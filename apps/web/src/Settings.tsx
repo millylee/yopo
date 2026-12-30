@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { WebState } from '@yopo/protocol'
-import { Button, Icon } from '@yopo/ui'
-import { t } from './i18n'
+import { Button, DesktopUpdate, Icon } from '@yopo/ui'
+import { locale, t } from './i18n'
+import { client } from './useLibrary'
 import { useWorkspace } from './workspace'
 
 const nativePopover = typeof HTMLElement.prototype.showPopover === 'function' &&
@@ -36,6 +37,9 @@ export function Settings({ dark, toggleTheme }: { dark: boolean; toggleTheme(): 
   const sync = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const issues = syncIssueCount(data)
+  const channel = data.buildChannel && {
+    local: t("本地构建"), preview: t("预览版"), release: t("正式版"),
+  }[data.buildChannel]
   const alert = connectionError ? 'offline' : issues ? 'error' : data.syncPaused ? 'paused' : undefined
 
   useLayoutEffect(() => {
@@ -128,7 +132,18 @@ export function Settings({ dark, toggleTheme }: { dark: boolean; toggleTheme(): 
         {connectionError && <Button className="settings-retry" data-act="settings-retry" onClick={() => refresh(true)}>
           <Icon name="reload"/>{t("重试")}
         </Button>}
-        {data.daemonVersion && <small className="settings-version">v{data.daemonVersion}</small>}
+        {data.daemonVersion && <small className="settings-version">
+          {channel && channel + ' · '}v{data.daemonVersion}{data.buildId && ' · ' + data.buildId}
+        </small>}
+        <DesktopUpdate locale={locale()} key={[data.daemonVersion, data.buildChannel, data.buildId].join('-')}
+          check={async () => data.desktopUpdateVersion === 1 ? {
+            installed: { version: data.daemonVersion, buildId: data.buildId, buildChannel: data.buildChannel },
+            latest: await client.checkDesktopUpdate(),
+          } : null}/>
+        <div className="settings-updates">
+          <a href="https://yopo.milly.me/#install" target="_blank" rel="noopener noreferrer">{t("查看更新")} ↗</a>
+          <a href="https://github.com/millylee/yopo/releases" target="_blank" rel="noopener noreferrer">{t("更新说明")} ↗</a>
+        </div>
       </div>
     </div>
   </>

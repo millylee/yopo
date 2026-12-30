@@ -1,6 +1,25 @@
 import type { Scope } from './native.ts'
 import type { Space } from './library.ts'
 
+export interface FolderDifference {
+  source: 'browser' | 'space'
+  kind: 'added' | 'conflict' | 'order'
+  path: string
+  folder: boolean
+}
+
+export interface FolderMatch {
+  id: string
+  spaceId: string
+  /** Conflict previews never authorize a merge. */
+  conflict?: 'ambiguous' | 'shared' | 'unrelated' | 'order' | 'protected'
+  matched: number
+  browserOnly: number
+  spaceOnly: number
+  details: FolderDifference[]
+  omitted: number
+}
+
 export interface Preview {
   token: string
   scope: Scope
@@ -8,6 +27,8 @@ export interface Preview {
   spaces: Space[]
   total: number
   items: { id: string; title: string; allowed: boolean; scope?: Scope; protected?: boolean }[]
+  folderMatches?: FolderMatch[]
+  existingStore?: boolean
   joining?: boolean
   active?: string
 }
@@ -16,6 +37,7 @@ export interface BindOptions {
   token: string
   active: string
   selected: string[]
+  confirmFolderMerge?: boolean
   allowAccount?: boolean
   allowFirefox?: boolean
 }
@@ -52,8 +74,20 @@ export interface NativeReview {
   active?: string
 }
 
+export type ProviderCheckpoint = {
+  kind: 'local' | 'webdav' | 's3'
+  status: 'local' | 'paused' | 'pending' | 'conflict' | 'error' | 'synced'
+  lastSync: number | null
+}
+
 // Native Host requests and the worker's internal queue never pass through the popup.
 export interface Status {
+  health?: {
+    orphaned?: boolean
+    collecting?: boolean
+    lastWriteback?: number
+    provider?: ProviderCheckpoint
+  }
   review?: NativeReview;
   active?: string;
   scope: Scope;
@@ -120,6 +154,7 @@ export type PopupResponse = { result: PopupResult } | { error: string };
 
 export interface ProfileState {
   kind: 'profile'
+  relinkPending?: boolean
   extensionId: string
   bound: boolean
   paused: boolean
@@ -132,7 +167,14 @@ export interface ProfileState {
 export interface RecoveryPreview {
   kind: 'recovery'
   token: string
-  mode: 'recover' | 'migrate'
+  mode: 'recover' | 'migrate' | 'relink'
+  relink?: {
+    at: number
+    uploads: { title: string; path: string }[]
+    reused?: { title: string; path: string }[]
+    downloads: number
+    privateNodes: number
+  }
   sourceId: string
   scope: Scope
   dual: boolean
@@ -146,6 +188,7 @@ export type RecoveryRequest =
   | {cmd: 'recoveryStatus'}
   | {cmd: 'recoveryExport'}
   | {cmd: 'recoveryPreview'; text: string}
+  | {cmd: 'recoveryPreview'; discover: true}
   | {cmd: 'recoveryApply'; token: string; confirmed: true; previousDisabled?: boolean}
   | {cmd: 'recoveryResume'; confirmed: true}
 

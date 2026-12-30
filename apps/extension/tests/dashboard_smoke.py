@@ -58,7 +58,36 @@ def exercise(work):
             assert worker.evaluate("async()=> (await chrome.storage.local.get('binding')).binding.active") == 'work'
             page.locator("#hide").click()
             expect(page.locator(".tile")).to_have_count(0)
+            page.add_init_script("""if (location.pathname === '/options.html') {
+              self.versionChecks = []
+              chrome.runtime.sendNativeMessage = async (name, message) => {
+                self.versionChecks.push([name, message])
+                if (message.action === 'checkDesktopUpdate')
+                  return {ok:true, version:'7.3.1', buildChannel:'release', buildId:'abcd4567'}
+                if (self.versionChecks.length === 1 || self.versionChecks.length === 3)
+                  return {ok:true, hostVersion:'0.9.0'}
+                return {ok:true, hostVersion:'7.3.1', buildChannel:'preview', buildId:'abcdef12',desktopUpdateVersion:1}
+              }
+            }""")
             page.goto(origin + "/options.html")
+            expect(page.locator("header")).to_contain_text(manifest["version"])
+            assert page.evaluate("self.versionChecks") == []
+            for expected in ["v0.9.0", "v7.3.1 · 预览版 · abcdef12"]:
+                page.locator("#check-version").click()
+                expect(page.locator("#host-version")).to_have_text(expected)
+            assert page.evaluate("self.versionChecks") == [
+                ["app.yopo.native", {"action": "hostInfo", "wake": False, "protocolVersion": 1}]
+            ] * 2
+            expect(page.locator('.desktop-version a[target="_blank"]')).to_have_count(2)
+            update = page.locator("#check-desktop-update")
+            update.click()
+            expect(page.locator('[data-update="legacy"]')).to_be_visible()
+            assert len(page.evaluate("self.versionChecks")) == 3
+            update.click()
+            expect(page.locator('[data-update="available"]')).to_contain_text("7.3.1")
+            assert page.evaluate("self.versionChecks.at(-1)") == [
+                "app.yopo.native", {"action": "checkDesktopUpdate", "wake": False, "protocolVersion": 1}]
+            expect(page.locator("#extension-updates")).to_contain_text("本地开发")
             for lang, title in [("zh-TW", "擴充功能設定"), ("en", "Extension settings"), ("zh-CN", "扩展设置")]:
                 page.locator("#language").select_option(lang)
                 page.locator("#shared").uncheck()

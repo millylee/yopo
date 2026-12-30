@@ -132,6 +132,11 @@ footer {
 .options h2 {
   margin: 0;
 }
+.options .desktop-update [data-update] {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .options .line {
   font-weight: 600;
 }

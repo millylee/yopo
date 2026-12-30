@@ -18,7 +18,7 @@ import { initializeLocale, t } from '../../i18n';
 import './style.css';
 
 type Screen =
-  | { kind: 'welcome' }
+  | { kind: 'welcome'; orphaned?: boolean }
   | { kind: 'setup'; preview: Preview }
   | { kind: 'quick'; options: QuickOptions; url: string; title: string }
   | { kind: 'manage'; state: Status };
@@ -78,7 +78,9 @@ function isStatus(data: PopupResult): data is Status {
 function statusScreen(data: PopupResult): Screen {
   if (!isStatus(data))
     throw new Error(t('无法读取书签状态。', '無法讀取書籤狀態。', 'Cannot read bookmark status.'));
-  return data.active || data.scopeIssue ? { kind: 'manage', state: data } : { kind: 'welcome' };
+  return data.active || data.scopeIssue
+    ? { kind: 'manage', state: data }
+    : { kind: 'welcome', orphaned: data.health?.orphaned };
 }
 
 function errorText(error: unknown) {
@@ -217,7 +219,7 @@ function App() {
   // Reflect local queue updates while the user keeps this popup open. Never
   // replace an import preview or interrupt an in-progress interactive request.
   useEffect(() => {
-    if (screen.kind !== 'manage' || pending || migration) return;
+    if ((screen.kind !== 'manage' && screen.kind !== 'welcome') || pending || migration) return;
     let live = true;
     let timer: number | undefined;
     const changed = () => {
@@ -231,9 +233,13 @@ function App() {
         }
       }, 200);
     };
+    // A read-only watch can refresh the remote checkpoint without changing
+    // bookmarks. A short-lived popup needs no persistent background polling.
+    const clock = screen.kind === 'manage' ? window.setInterval(changed, 25_000) : undefined;
     browser.storage.onChanged.addListener(changed);
     return () => {
       live = false;
+      window.clearInterval(clock);
       window.clearTimeout(timer);
       browser.storage.onChanged.removeListener(changed);
     };
@@ -243,6 +249,10 @@ function App() {
   const message = problem || (!state?.scopeIssue && state?.problem);
   const error = message && message !== state?.review?.reason ? message : null;
   const onExport = () => exportBackup().catch((e) => setProblem(errorText(e)));
+  const onRestore = () => {
+    const url = new URL('/restore.html', browser.runtime.getURL('/')).href;
+    void browser.tabs.create({ url }).catch((e) => setProblem(errorText(e)));
+  };
   const onManage = () => {
     const url = new URL('/manage.html', browser.runtime.getURL('/')).href;
     void browser.tabs.create({ url }).catch((e) => setProblem(errorText(e)));
@@ -259,6 +269,11 @@ function App() {
       <main>
         <div id="error" role="alert" hidden={!error}>
           {messageText(error ?? '')}
+          {error && state?.paused && (
+            <Button id="review-paused" className="text" onClick={onRestore} disabled={!!pending}>
+              {t('打开恢复与迁移', '開啟還原與移轉', 'Open recovery and migration')}
+            </Button>
+          )}
         </div>
         {saved && (
           <p id="quick-saved" role="status">
@@ -295,7 +310,8 @@ function App() {
                           )}
         </div>
         <div inert={pending !== null}>
-          {screen.kind === 'welcome' && pending !== 'status' && <Welcome send={send} hostVersion={hostVersion} />}
+          {screen.kind === 'welcome' && pending !== 'status' &&
+            <Welcome send={send} hostVersion={hostVersion} orphaned={screen.orphaned} onRestore={onRestore} />}
           {screen.kind === 'setup' && <Setup key={screen.preview.token} preview={screen.preview} send={send} />}
           {screen.kind === 'quick' && <Quick {...screen} send={send} />}
           {screen.kind === 'manage' &&
@@ -312,15 +328,7 @@ function App() {
             ))}
         </div>
         <footer className="utilities" inert={pending !== null}>
-          <Button
-            className="text"
-            id="open-restore"
-            onClick={() =>
-              browser.tabs
-                .create({ url: new URL('/restore.html', browser.runtime.getURL('/')).href })
-                .catch((e) => setProblem(errorText(e)))
-            }
-          >
+          <Button className="text" id="open-restore" onClick={onRestore}>
             {t('恢复与迁移', '還原與移轉', 'Recovery and migration')}
           </Button>
           <Button

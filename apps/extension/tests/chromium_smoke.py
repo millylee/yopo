@@ -20,15 +20,17 @@ import time
 import uuid
 
 from playwright.sync_api import sync_playwright
+from scope_change_smoke import isolated_copy
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-EXTENSION = Path(os.environ.get("YOPO_TEST_EXTENSION", PROJECT / ".output" / "chrome-mv3")).resolve()
 ROOT = PROJECT.parents[1]
 EXE = "yopo.exe" if os.name == "nt" else "yopo"
 
 
 def exercise(work):
+    # Even a restarted worker must not contact the installed user's Host.
+    extension = isolated_copy(work)
     built = Path(os.environ.get("YOPO_TEST_BIN", ROOT / "target" / "debug" / EXE))
     exe = shutil.copy2(built, work / EXE)
     data = work / "data"
@@ -88,8 +90,8 @@ def exercise(work):
                 executable_path=os.getenv("YOPO_TEST_CHROMIUM") or p.chromium.executable_path,
                 headless=True,
                 args=[
-                    "--disable-extensions-except=" + str(EXTENSION),
-                    "--load-extension=" + str(EXTENSION),
+                    "--disable-extensions-except=" + str(extension),
+                    "--load-extension=" + str(extension),
                     "--disable-sync",
                     "--disable-background-networking",
                 ],
@@ -118,6 +120,7 @@ def exercise(work):
                   })
                 }""")
                 worker.evaluate("""async () => {
+                  if (chrome.runtime.getManifest().permissions.includes('nativeMessaging')) throw Error('Host enabled')
                   chrome.runtime.connectNative=()=>({
                     onDisconnect:{addListener(){}},onMessage:{addListener(){}},
                     postMessage(){},disconnect(){}

@@ -134,8 +134,11 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":true})
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
+        "checkDesktopUpdate" if !ipc => crate::updates::check(&msg).await?,
         "navigationSite" if !ipc => crate::navigation::site::handle(&app, &msg).await?,
         "navigationTransfer" if !ipc => crate::navigation::transfer::handle(&app, &msg).await?,
+        "syncAudit" if ipc => sync::audit::preview(&app, &msg)?,
+        "syncAuditLive" if ipc => sync::audit::live(&app, &msg).await?,
         "navigationOffline" if ipc => crate::navigation::extension::offline(&*app.db()?, &msg)?,
         "navigationCapture" if ipc => crate::navigation::extension::capture(&app, &msg).await?,
         "navigationMeta" | "navigationImages" | "navigationSave" | "navigationClearCache"
@@ -176,6 +179,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
     if msg["action"] == "state" || msg["action"] == "open" {
         v["protocolVersion"] = json!(crate::PROTOCOL_VERSION);
         v["daemonVersion"] = json!(env!("CARGO_PKG_VERSION"));
+        crate::annotate_build(&mut v);
     }
     if msg["action"] == "state" && !ipc {
         let (locale, paused) = app.preferences()?;
@@ -183,6 +187,18 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         v["syncPaused"] = json!(paused);
         v["checkLinksVersion"] = json!(1);
         v["navigationTransferVersion"] = json!(1);
+    }
+    // Piggyback a bounded summary on the last state page and on already
+    // scheduled watch replies. A diagnostic must never wake a provider, delay
+    // a sync retry or turn a successfully read bookmark page into an error.
+    if ipc
+        && msg["includeSyncHealth"] == true
+        && (msg["action"] == "watch" || (msg["action"] == "state" && v["nextOffset"].is_null()))
+        && let Ok(db) = app.db()
+        && store::revision(&db).ok() == v["revision"].as_i64()
+        && let Ok(health) = store::sync_health(&db)
+    {
+        v["syncHealth"] = health;
     }
     if ipc {
         v["url"] = json!(app.session.url())
