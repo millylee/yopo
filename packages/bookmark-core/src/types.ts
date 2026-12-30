@@ -137,6 +137,7 @@ export interface SourceSnapshot {
 
 export interface JoinJob {
   initial: InitialBinding[]
+  seedLinks?: Record<string, Binding['links']>
   old?: Binding
   oldBoard?: NativeNode[]
   before: NativeNode[]
@@ -211,6 +212,7 @@ export interface StorageState {
     otherId: string
     sources?: SourcePreview[]
     protectedIds?: string[]
+    folderMatches?: import('@yopo/protocol').FolderMatch[]
     joining?: Binding
     oldBoard?: NativeNode[]
     revision?: number

@@ -26,9 +26,15 @@ import {
   snapshotNode,
 } from './tree.ts'
 import { additionalPair, managedRoots, overlap, signature } from './sources.ts'
+import { folderPlans } from './folderMerge.ts'
 
 function describe({ scope, bar, other }: RootPair) {
   return { scope, barId: bar.id, otherId: other.id, bar: bar.children.map(snapshotNode) }
+}
+
+function hasStore(other: NativeNode, except?: string) {
+  return other.children?.some((n) => n.id !== except &&
+    (n.title === 'Yopo' || n.title.startsWith('Yopo · ')) && n.children?.some((child) => child.title === '本机存档'))
 }
 
 export async function previewSources(
@@ -87,6 +93,9 @@ export async function previewSources(
     }))
   })
   requireSafe(new Set(items.map((item) => item.id)).size === items.length, '浏览器返回了重复的书签 ID。')
+  const existingStore = !old && pairs.some(({ other }) => hasStore(other))
+  const folderMatches = existingStore ? [] :
+    folderPlans(pairs, remote, spaces.map((s) => s.id), protectedIds, !!old).map((plan) => plan.preview)
   const token = crypto.randomUUID()
   const preview = {
     ...describe(first),
@@ -94,6 +103,7 @@ export async function previewSources(
     spaces,
     sources,
     protectedIds: [...protectedIds],
+    folderMatches,
     revision: remote.revision,
     ...(old ? { joining: old, oldBoard } : {}),
   }
@@ -103,6 +113,8 @@ export async function previewSources(
     scope: first.scope,
     spaces,
     items,
+    ...(existingStore ? { existingStore: true } : {}),
+    ...(folderMatches.length ? { folderMatches } : {}),
     total: remote.nodes.filter((n) => !n.deletedAt).length,
     choices: pairs.map((p) => ({ scope: p.scope, count: p.bar.children.length })),
     joining: !!old,
@@ -241,13 +253,31 @@ export async function startJoin(
   const names = pairs.map(({ other }) => {
     const same = other.children.filter((n) => n.title === 'Yopo' || n.title.startsWith('Yopo · '))
     requireSafe(
-      !same.some((n) => n.id !== existing?.store && n.children?.some((child) => child.title === '本机存档')),
+      !hasStore(other, existing?.store),
       '新来源已有 Yopo 管理目录，可能来自其他设备。请先核对，避免重复接管。',
     )
     return same.length ? 'Yopo · ' + crypto.randomUUID().slice(0, 6) : 'Yopo'
   })
+  const plans = folderPlans(pairs, remote, p.spaces.map((s) => s.id), new Set(p.protectedIds), !!p.joining)
+  requireSafe(
+    equal(p.folderMatches ?? [], plans.map(({ preview }) => preview)),
+    '原生书签或服务版本已变化，请重新预览。',
+  )
+  const seedLinks: Record<string, Binding['links']> = {}
+  for (const { preview: match, links } of plans) {
+    if (match.spaceId !== opts.active && match.conflict !== 'shared') continue
+    const source = pairs.find(({ bar }) => bar.children.some((n) => n.id === match.id))!
+    const selected = opts.selected.includes(match.id)
+    if (p.joining && !selected && match.conflict === 'protected') continue
+    requireSafe(
+      opts.confirmFolderMerge === true && (match.conflict === 'unrelated' || (!match.conflict && selected)),
+      '请先核对同名目录。确认合并，或在浏览器中更名后重新预览。',
+    )
+    if (!match.conflict) (seedLinks[source.scope] ??= []).push(...links)
+  }
   const job: JoinJob = {
     initial,
+    ...(Object.keys(seedLinks).length ? { seedLinks } : {}),
     before,
     names,
     created: [],
@@ -321,7 +351,7 @@ export async function finishJoin(api: BookmarksApi, storage: StorageApi, job: Jo
     const archive = await create(store, '本机存档')
     const spaces = []
     for (const space of source.spaces) spaces.push({ ...space, folder: await create(store, space.name) })
-    sides.push({ ...source, store, archive, spaces, links: [] })
+    sides.push({ ...source, store, archive, spaces, links: job.seedLinks?.[source.scope ?? 'local'] ?? [] })
   }
   const tree = await api.getTree()
   verifyJoin(tree, job)

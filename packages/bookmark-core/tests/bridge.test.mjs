@@ -398,6 +398,141 @@ test('initial exact matches reuse existing daemon rows but same URLs at differen
   assert.equal(h.db.wire.length,1)
 })
 
+function overlappingFolder(){
+  const h=harness()
+  const parent=branch('server-folder','开发','work',null,1024)
+  const common={...node('common','GitLab','work',parent.id,1024),url:h.lookup('4').url}
+  h.db.nodes=[parent,common,node('extra','Server only','work',parent.id,2048)]
+  return h
+}
+
+test('partial folder needs explicit opt-in and confirmation before any provisioning',async()=>{
+  const h=overlappingFolder()
+  const before=clone(h.tree)
+  const p=await h.bridge.preview()
+  assert.deepEqual(p.folderMatches,[{id:'3',spaceId:'work',matched:2,browserOnly:0,spaceOnly:1}])
+  for(const opts of [{selected:[]},{selected:[],confirmFolderMerge:true},{selected:['3']}]){
+    await assert.rejects(h.bridge.bind({token:p.token,active:'work',...opts}),/同名目录/)
+  }
+  assert.deepEqual(h.calls,[])
+  assert.deepEqual(h.db.backups,[])
+  assert.deepEqual(h.db.wire,[])
+  assert.deepEqual(h.tree,before)
+  await h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true})
+  await h.bridge.sync()
+  assert.deepEqual(h.db.wire,[])
+  assert.deepEqual(h.bar.children.map(n=>n.id),['9','3','5'])
+  assert.deepEqual(h.lookup('3').children.map(n=>n.title),['GitLab','Server only'])
+  assert.deepEqual(h.local.binding.fixed,['9','5'])
+  assert.equal(h.local.binding.links.find(l=>l.native==='4').node.id,'common')
+})
+
+test('nested partial join appends only new descendants, preserving existing sort and repeated occurrences',async()=>{
+  const h=overlappingFolder()
+  const subgroup=branch('nested','社区','work','server-folder',3000)
+  const original={...node('old','GitLab','work','nested',50),url:h.lookup('4').url}
+  h.db.nodes.push(subgroup,original,node('cloud','Remote','work','nested',68))
+  const local=await h.api.create({parentId:'3',title:'社区'})
+  const a=await h.api.create({parentId:local.id,title:'Local',url:'https://example.org/local'})
+  const b=await h.api.create({parentId:local.id,title:'GitLab',url:original.url})
+  const c=await h.api.create({parentId:local.id,title:'GitLab',url:original.url})
+  const before=clone(h.db.nodes)
+  const p=await h.bridge.preview()
+  assert.deepEqual(p.folderMatches,[{id:'3',spaceId:'work',matched:4,browserOnly:2,spaceOnly:2}])
+  await h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true})
+  assert.deepEqual(h.db.nodes.slice(0,before.length),before)
+  assert.deepEqual(h.db.nodes.slice(before.length).map(n=>[n.title,n.parentId]),[['Local','nested'],['GitLab','nested']])
+  assert.deepEqual(h.lookup(local.id).children.map(n=>n.title),['GitLab','Remote','Local','GitLab'])
+  assert.deepEqual(h.lookup(local.id).children.filter(n=>n.title!=='Remote').map(n=>n.id),[b.id,a.id,c.id])
+  assert.equal(h.db.wire.length,1)
+  await h.bridge.switchTo('home')
+  await h.boot().switchTo('work')
+  await h.bridge.sync()
+  assert.equal(h.db.wire.length,1)
+  assert.equal(h.lookup(local.id).children.length,4)
+  assert.equal(h.lookup('3').children.length,3)
+  assert.equal(h.lookup('5').parentId,'1')
+})
+
+test('a partially overlapping folder never claims a shared, ambiguous or cross-source tree',async()=>{
+  for(const [reason,edit] of [
+    ['shared',h=>{upgrade(h);h.db.nodes.forEach(n=>n.spaceId='public')}],
+    ['ambiguous',h=>h.db.nodes.push(branch('again','开发','work'))],
+    ['ambiguous',h=>{addAccount(h).bar.children[0].title='开发'}],
+    ['ambiguous',h=>{h.lookup('4').title='Different title, same URL'}],
+    ['protected',h=>{h.lookup('4').unmodifiable='managed'}],
+  ]){
+    const h=overlappingFolder()
+    edit(h)
+    const p=await h.bridge.preview()
+    assert.equal(p.folderMatches[0].conflict,reason)
+    await assert.rejects(h.bridge.bind({token:p.token,active:'work',selected:[],allowAccount:true,confirmFolderMerge:true}),/同名目录/)
+    assert.deepEqual(h.calls,[])
+    assert.deepEqual(h.db.backups,[])
+    assert.deepEqual(h.db.wire,[])
+  }
+})
+
+test('unrelated folders with a common name stay separate after review, never merged by title',async()=>{
+  const h=overlappingFolder()
+  h.lookup('4').url='https://example.org/different'
+  const p=await h.bridge.preview()
+  assert.equal(p.folderMatches[0].conflict,'unrelated')
+  await assert.rejects(h.bridge.bind({token:p.token,active:'work',selected:[]}),/同名目录/)
+  await h.bridge.bind({token:p.token,active:'work',selected:[],confirmFolderMerge:true})
+  assert.equal(h.bar.children.filter(n=>n.title==='开发').length,2)
+  assert.deepEqual(h.lookup('3').children.map(n=>n.id),['4'])
+  assert.deepEqual(h.db.wire,[])
+})
+
+test('folder merge cannot proceed with a stale preview or existing Yopo store',async()=>{
+  for(const mode of ['server','native','store']){
+    const h=overlappingFolder()
+    if(mode==='store')h.lookup('6').children.push({...folder('37','本机存档'),parentId:'6'})
+    const p=await h.bridge.preview()
+    if(mode==='store')assert.equal(p.existingStore,true)
+    if(mode==='server')h.db.revision++
+    if(mode==='native')h.lookup('4').title='changed'
+    await assert.rejects(h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true}),/重新预览|已有 Yopo 管理目录/)
+    assert.deepEqual(h.calls,[])
+    assert.deepEqual(h.db.wire,[])
+    assert.deepEqual(h.db.backups,[])
+  }
+})
+
+test('an interrupted partial join resumes with the original links and retries only the additional rows',async()=>{
+  const h=overlappingFolder()
+  await h.api.create({parentId:'3',title:'Client only',url:'https://local.example/'})
+  const p=await h.bridge.preview()
+  const create=h.api.create
+  h.api.create=async fields=>{
+    if(h.local.joinJob.created.length===2)throw Error('interrupt')
+    return create(fields)
+  }
+  await assert.rejects(h.bridge.bind({token:p.token,active:'work',selected:['3'],confirmFolderMerge:true}),/interrupt/)
+  h.api.create=create
+  h.db.failAfterWrite=true
+  await assert.rejects(h.boot().retryJoin(),/断连/)
+  h.db.failAfterWrite=false
+  await h.boot().sync()
+  await h.boot().sync()
+  assert.deepEqual(h.db.wire,[h.db.applied[0],h.db.applied[0]])
+  assert.equal(h.db.nodes.length,4)
+  assert.deepEqual(h.lookup('3').children.map(n=>n.title),['GitLab','Server only','Client only'])
+})
+
+test('a private exact folder that diverges later cannot cause a second full native tree',async()=>{
+  const h=overlappingFolder()
+  const extra=h.db.nodes.pop()
+  const p=await h.bridge.preview()
+  await h.bridge.bind({token:p.token,active:'work',selected:[]})
+  const before=clone(h.tree)
+  h.db.nodes.push(extra);h.db.revision++
+  await assert.rejects(h.bridge.sync(),/固定目录/)
+  assert.deepEqual(h.tree,before)
+  assert.deepEqual(h.db.wire,[])
+})
+
 test('an account folder arriving incrementally remains protected while Chrome populates it',async()=>{
   const h=await dual()
   const {id}=await h.api.create({parentId:h.account.bar.id,title:'开发'})
