@@ -1,6 +1,16 @@
 import type { Scope } from './native.ts'
 import type { Space } from './library.ts'
 
+export interface FolderMatch {
+  id: string
+  spaceId: string
+  /** Conflict previews never authorize a merge. */
+  conflict?: 'ambiguous' | 'shared' | 'unrelated' | 'order' | 'protected'
+  matched: number
+  browserOnly: number
+  spaceOnly: number
+}
+
 export interface Preview {
   token: string
   scope: Scope
@@ -8,6 +18,8 @@ export interface Preview {
   spaces: Space[]
   total: number
   items: { id: string; title: string; allowed: boolean; scope?: Scope; protected?: boolean }[]
+  folderMatches?: FolderMatch[]
+  existingStore?: boolean
   joining?: boolean
   active?: string
 }
@@ -16,6 +28,7 @@ export interface BindOptions {
   token: string
   active: string
   selected: string[]
+  confirmFolderMerge?: boolean
   allowAccount?: boolean
   allowFirefox?: boolean
 }
