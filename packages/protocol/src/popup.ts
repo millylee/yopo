@@ -157,7 +157,13 @@ export interface ProfileState {
 export interface RecoveryPreview {
   kind: 'recovery'
   token: string
-  mode: 'recover' | 'migrate'
+  mode: 'recover' | 'migrate' | 'relink'
+  relink?: {
+    at: number
+    uploads: { title: string; path: string }[]
+    downloads: number
+    privateNodes: number
+  }
   sourceId: string
   scope: Scope
   dual: boolean
@@ -171,6 +177,7 @@ export type RecoveryRequest =
   | {cmd: 'recoveryStatus'}
   | {cmd: 'recoveryExport'}
   | {cmd: 'recoveryPreview'; text: string}
+  | {cmd: 'recoveryPreview'; discover: true}
   | {cmd: 'recoveryApply'; token: string; confirmed: true; previousDisabled?: boolean}
   | {cmd: 'recoveryResume'; confirmed: true}
 

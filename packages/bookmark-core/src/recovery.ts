@@ -13,6 +13,7 @@ import { collect, projection } from './reconcile.ts'
 import { snapshotSources } from './sources.ts'
 import { snapshotPrivate } from './privacy.ts'
 import { rememberLocations, reviewContext } from './nativeReview.ts'
+import { locateBinding } from './bindingLookup.ts'
 
 interface ProfileFile {
   format: 'yopo-native-v1'
@@ -425,6 +426,12 @@ export class ProfileRecovery {
     }
     if (message.cmd === 'recoveryPreview') {
       await this.storage.set({ restorePreview: null })
+      if ('discover' in message) {
+        requireSafe(message.discover === true, unsafe)
+        const plan = await this.lookup(s)
+        await this.storage.set({ restorePreview: plan })
+        return plan.preview
+      }
       const file = parseFile(message.text, s.binding)
       const migrating = !s.binding
       const b = s.binding ?? file.binding
@@ -490,6 +497,10 @@ export class ProfileRecovery {
       stale,
     )
     const plan = s.restorePreview
+    if (plan.preview.mode === 'relink') {
+      requireSafe(message.previousDisabled === true, unsafe)
+      return this.relink(s, plan)
+    }
     const migrating = plan.preview.mode === 'migrate'
     requireSafe(
       migrating ? !s.binding && message.previousDisabled === true : equal(plan.binding, s.binding),
@@ -526,6 +537,56 @@ export class ProfileRecovery {
       paused: true,
     })
     return this.perform(plan, progress)
+  }
+
+  private async lookup(s: StorageState): Promise<RecoveryPlan> {
+    requireSafe(!s.binding && !s.missing?.length && !s.initialBackup && !s.migrationBackup &&
+      !s.sourceBackup && !s.privateIndex && !s.misplacedIndex && !s.sourceSnapshot && !pending(s), dirty)
+    const tree = await this.api.getTree()
+    const {binding, before, revision, relink} = await locateBinding(
+      tree, indexTree(tree), this.api, this.client, validateBinding,
+    )
+    validatePosition(tree, binding)
+    const stamp = await fingerprint(this.api, binding)
+    requireSafe(stamp, unsafe)
+    return {
+      binding, before, revision, fingerprint: stamp, additions: [],
+      preview: {
+        kind: 'recovery', mode: 'relink', token: crypto.randomUUID(), sourceId: '',
+        scope: 'local', dual: false, active: binding.spaces.find(space => space.id === binding.active)!.name,
+        counts: { folders: 0, bookmarks: 0, matched: binding.links.length, retained: relink.uploads.length },
+        conflicts: [], additions: [], relink,
+      },
+    }
+  }
+
+  // Re-check the old proof, live mapping, profile incarnation and exact additions.
+  // Never import a legacy job or seed a capture during recovery. The user's
+  // separate Resume action runs the regular bidirectional reconciliation.
+  private async relink(s: StorageState, plan: RecoveryPlan): Promise<ProfileState> {
+    const latest = await this.lookup(s)
+    requireSafe(plan.fingerprint === latest.fingerprint && plan.revision === latest.revision &&
+      equal(plan.binding, latest.binding) && equal(plan.before, latest.before) &&
+      equal(plan.preview.relink, latest.preview.relink), stale)
+    const {binding, before} = latest
+    const privateIndex = await snapshotPrivate(this.storage, binding, before)
+    const misplacedIndex = await rememberLocations(this.storage, binding, before, undefined,
+      {type: 'repair', binding, before, steps: [], at: Date.now()})
+    const state = await this.storage.get(keys)
+    requireSafe(!pending(state) && !state.binding && state.restorePreview?.preview.token === plan.preview.token, stale)
+    const tree = await this.api.getTree()
+    validatePosition(tree, binding)
+    requireSafe(!tree[0]?.children?.some(n => n.syncing) && equal(boardFrom(tree, binding), before), stale)
+    const at = Date.now()
+    await this.storage.set({
+      binding, privateIndex, misplacedIndex, paused: true, problem: null, missing: [],
+      restorePreview: null, preview: null, migrationPreview: null, movePreview: null,
+      initialBackup: { at, binding, bar: before[0]! },
+      restoreBackup: { at, before },
+      fixedBackup: { clientId: binding.clientId, at,
+        nodes: childrenOf(before, binding.bar).filter(n => binding.fixed.includes(n.id)) },
+    })
+    return { ...(await this.status()), migrated: true }
   }
 
   private async perform(
