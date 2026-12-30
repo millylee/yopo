@@ -184,6 +184,18 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         v["checkLinksVersion"] = json!(1);
         v["navigationTransferVersion"] = json!(1);
     }
+    // Piggyback a bounded summary on the last state page and on already
+    // scheduled watch replies. A diagnostic must never wake a provider, delay
+    // a sync retry or turn a successfully read bookmark page into an error.
+    if ipc
+        && msg["includeSyncHealth"] == true
+        && (msg["action"] == "watch" || (msg["action"] == "state" && v["nextOffset"].is_null()))
+        && let Ok(db) = app.db()
+        && store::revision(&db).ok() == v["revision"].as_i64()
+        && let Ok(health) = store::sync_health(&db)
+    {
+        v["syncHealth"] = health;
+    }
     if ipc {
         v["url"] = json!(app.session.url())
     }

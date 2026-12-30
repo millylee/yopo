@@ -1247,6 +1247,11 @@ test('native and local HTTP protocol negotiation preserves legacy queues and ref
   const state=a.native({action:'state',protocolVersion:1})
   assert.equal(state.protocolVersion,1)
   assert.equal(state.daemonVersion,info.hostVersion)
+  assert.equal(state.syncHealth,undefined)
+  const health=a.native({action:'state',includeSyncHealth:true,protocolVersion:1}).syncHealth
+  assert.deepEqual(health.find(s=>s.spaceId==='work'),{spaceId:'work',kind:'local',lastSync:null,status:'local'})
+  assert.deepEqual(a.native({action:'watch',revision:-1,wake:false,includeSyncHealth:true}).syncHealth,health)
+  assert.equal((await a.send()).syncHealth,undefined)
   const response=await fetch(a.base+'/api/command',{
     method:'POST',headers:{'X-Yopo':'1','X-Yopo-Protocol':'77','Content-Type':'application/json'},body:JSON.stringify(op)
   })
