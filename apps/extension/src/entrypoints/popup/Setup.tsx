@@ -2,7 +2,7 @@ import { spaceLabel } from '../../presentation';
 import { Button, displayBookmarkUrl } from '@yopo/ui';
 import { t } from '../../i18n';
 import { useState } from 'react';
-import type { PopupRequest, Preview, Scope } from '@yopo/protocol';
+import type { FolderMatch, PopupRequest, Preview, Scope } from '@yopo/protocol';
 
 type Actions = { send: (message: PopupRequest) => void };
 
@@ -18,11 +18,32 @@ const shortLabel = (): Record<Scope, string> => ({
   firefox: 'Firefox',
 });
 
+function describeMatch(match: FolderMatch) {
+  switch (match.conflict) {
+    case 'shared':
+      return t('与公共空间同名，不能合并到公共空间。', '與公共空間同名，無法合併到公共空間。', 'This name overlaps with a shared folder. Sharing is blocked.');
+    case 'protected':
+      return t('已有其他来源或包含受保护的条目。', '已有其他來源或包含受保護的項目。', 'Already connected elsewhere or contains protected items.');
+    case 'unrelated':
+      return t('内容不同，将分别保留两个同名目录。', '內容不同，將分別保留兩個同名資料夾。', 'Different contents. Both folders will be kept separately.');
+    case 'order':
+    case 'ambiguous':
+      return t('有重名、路径或标题冲突，无法确认对应关系。', '有同名、路徑或標題衝突，無法確認對應關係。', 'A name or path conflict prevents a reliable match.');
+    default:
+      return t(
+        `复用 ${match.matched} 项，向空间添加 ${match.browserOnly} 项，向浏览器补充 ${match.spaceOnly} 项。`,
+        `沿用 ${match.matched} 項，向空間新增 ${match.browserOnly} 項，向瀏覽器補充 ${match.spaceOnly} 項。`,
+        `Reuse ${match.matched}, add ${match.browserOnly} to the space and ${match.spaceOnly} to the browser.`,
+      );
+  }
+}
+
 export function Setup({ preview, send }: Actions & { preview: Preview }) {
   const { scope, choices, items, spaces, token, total, joining } = preview;
   const [active, setActive] = useState((joining ? preview.active : spaces[0]?.id) ?? '');
   const [selected, setSelected] = useState(() => new Set<string>());
   const [consent, setConsent] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const eligible = items.filter((item) => item.allowed && !item.protected);
   const protectedCount = items.filter((item) => item.protected).length;
   const all = selected.size === eligible.length;
@@ -30,11 +51,20 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
   for (const item of items) if (item.scope) sources.add(item.scope);
   const account = sources.has('account');
   const firefox = sources.has('firefox');
+  const titles = new Map(items.map((item) => [item.id, item.title]));
+  const matches = (preview.folderMatches ?? []).filter((m) =>
+    (m.spaceId === active || m.conflict === 'shared') &&
+    !(joining && !selected.has(m.id) && m.conflict === 'protected'));
+  const merging = matches.filter((m) => !m.conflict);
+  const blocked = matches.some((m) => m.conflict && m.conflict !== 'unrelated');
+  const unselected = merging.filter((m) => !selected.has(m.id));
   const canBind =
+    !preview.existingStore && !blocked && !unselected.length && (!matches.length || confirmed) &&
     spaces.some((space) => space.id === active) &&
     (!firefox || sources.size === 1) &&
     (!(account || firefox) || consent);
   function toggle(id: string) {
+    setConfirmed(false);
     setSelected((previous) => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -50,9 +80,21 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
       active,
       allowAccount: account && consent,
       allowFirefox: firefox && consent,
+      ...(matches.length ? { confirmFolderMerge: confirmed } : {}),
       selected: eligible.filter((item) => selected.has(item.id)).map((item) => item.id),
     });
   }
+  if (preview.existingStore) return (
+    <section id="setup">
+      <h1>{t('发现已有的 Yopo 目录', '發現現有的 Yopo 資料夾', 'Existing Yopo folder found')}</h1>
+      <p id="summary">{t(
+        '为避免重复接入，已保留原目录和书签。请先打开「恢复与迁移」核对原来的绑定。',
+        '為避免重複連接，已保留原資料夾和書籤。請先開啟「還原與移轉」核對原來的綁定。',
+        'Your folders and bookmarks are unchanged. Open Recovery and migration to verify the previous connection before reconnecting.',
+      )}</p>
+      <Button id="cancel" onClick={() => send({ cmd: 'status' })}>{t('返回', '返回', 'Back')}</Button>
+    </section>
+  );
   return (
     <section id="setup">
       <h1>
@@ -62,7 +104,10 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
       </h1>
       <label className="scope-row">
         {joining ? t('当前空间', '目前空間', 'Current space') : t('初始空间', '初始空間', 'Initial space')}
-        <select id="active" value={active} disabled={joining} onChange={(e) => setActive(e.target.value)}>
+        <select id="active" value={active} disabled={joining} onChange={(e) => {
+          setConfirmed(false);
+          setActive(e.target.value);
+        }}>
           {spaces.map((s) => (
             <option key={s.id} value={s.id}>
               {spaceLabel(s)}
@@ -101,7 +146,10 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           {selected.size} {t('项', '項', (selected.size)===1?'item':'items')}
         </h2>
         {eligible.length > 0 && (
-          <Button className="text" onClick={() => setSelected(new Set(all ? [] : eligible.map((n) => n.id)))}>
+          <Button className="text" onClick={() => {
+            setConfirmed(false);
+            setSelected(new Set(all ? [] : eligible.map((n) => n.id)));
+          }}>
             {all ? t('取消全选', '取消全選', 'Clear') : t('全选可导入项', '全選可匯入項目', 'Select eligible')}
           </Button>
         )}
@@ -149,6 +197,43 @@ export function Setup({ preview, send }: Actions & { preview: Preview }) {
           </label>
         ))}
       </div>
+      {!!matches.length && (
+        <div id="folder-matches" className="notice">
+          <h2>{t('核对同名目录', '核對同名資料夾', 'Review matching folder names')}</h2>
+          {matches.map((m) => (
+            <p key={m.spaceId + '/' + m.id}>
+              <strong>{displayBookmarkUrl(titles.get(m.id) ?? '') || t('未命名', '未命名', 'Untitled')}</strong>
+              {' · '}{describeMatch(m)}
+            </p>
+          ))}
+          {blocked || unselected.length ? (
+            <>
+              <p>{t(
+                '要保持本机内容私有，可将冲突目录更名或移到「其他书签」，然后重新预览。',
+                '若要保持本機內容私有，可將衝突資料夾重新命名或移到「其他書籤」，然後重新預覽。',
+                'To keep items private, rename the conflicting folders or move them to Other bookmarks, then preview again.',
+              )}</p>
+              {!blocked && <Button className="text" id="select-overlaps" onClick={() => {
+                setConfirmed(false);
+                setSelected(new Set([...selected, ...unselected.map((m) => m.id)]));
+              }}>{t('勾选可合并目录', '勾選可合併的資料夾', 'Select matching folders')}</Button>}
+            </>
+          ) : (
+            <>
+              {!!merging.length && <p>{t(
+                '合并时保留空间顺序，浏览器独有的条目按原先顺序追加到对应目录末尾。',
+                '合併時保留空間順序，瀏覽器獨有的項目依原始順序附加到對應資料夾末尾。',
+                'The space keeps its order. Browser-only items are appended to each folder in their original order.',
+              )}</p>}
+              <label>
+                <input id="confirm-folders" type="checkbox" checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}/>
+                {t('我已核对，按上述方式处理同名目录', '我已核對，依上述方式處理同名資料夾', 'I have reviewed and approve these folder changes')}
+              </label>
+            </>
+          )}
+        </div>
+      )}
       {protectedCount > 0 && (
         <p className="entry-note" id="protected-summary">
           {protectedCount}{' '}

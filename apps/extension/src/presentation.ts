@@ -24,6 +24,14 @@ export function spaceLabel(s: { id: string; name: string }) {
 }
 
 const messages: Record<string, [string, string]> = {
+  '请先核对同名目录。确认合并，或在浏览器中更名后重新预览。': [
+    '請先核對同名資料夾。確認合併，或在瀏覽器中重新命名後再預覽。',
+    'Review the matching folders. Confirm the merge or rename them in the browser and preview again.',
+  ],
+  '固定目录与空间目录部分重合。请在浏览器中核对同名目录，移至其他书签或更名后再同步。': [
+    '固定資料夾與空間資料夾部分重疊。請在瀏覽器中核對同名資料夾，移至其他書籤或重新命名後再同步。',
+    'A pinned folder overlaps with a space folder. Review it in the browser, rename it or move it to Other bookmarks, then sync again.',
+  ],
   '托管书签仍在浏览器中，但已移出管理范围。未传播删除，请将它移回原目录后重新同步。': [
     '書籤仍在瀏覽器中，但已移出管理範圍。未同步刪除，請移回原目錄後再同步。',
     'This bookmark moved outside its managed folder. Nothing was deleted. Move it back and sync again.',
