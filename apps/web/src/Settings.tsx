@@ -36,6 +36,9 @@ export function Settings({ dark, toggleTheme }: { dark: boolean; toggleTheme(): 
   const sync = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const issues = syncIssueCount(data)
+  const channel = data.buildChannel && {
+    local: t("本地构建"), preview: t("预览版"), release: t("正式版"),
+  }[data.buildChannel]
   const alert = connectionError ? 'offline' : issues ? 'error' : data.syncPaused ? 'paused' : undefined
 
   useLayoutEffect(() => {
@@ -128,7 +131,13 @@ export function Settings({ dark, toggleTheme }: { dark: boolean; toggleTheme(): 
         {connectionError && <Button className="settings-retry" data-act="settings-retry" onClick={() => refresh(true)}>
           <Icon name="reload"/>{t("重试")}
         </Button>}
-        {data.daemonVersion && <small className="settings-version">v{data.daemonVersion}</small>}
+        {data.daemonVersion && <small className="settings-version">
+          {channel && channel + ' · '}v{data.daemonVersion}{data.buildId && ' · ' + data.buildId}
+        </small>}
+        <div className="settings-updates">
+          <a href="https://yopo.milly.me/#install" target="_blank" rel="noopener noreferrer">{t("查看更新")} ↗</a>
+          <a href="https://github.com/millylee/yopo/releases" target="_blank" rel="noopener noreferrer">{t("更新说明")} ↗</a>
+        </div>
       </div>
     </div>
   </>

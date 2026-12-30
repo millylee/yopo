@@ -85,6 +85,9 @@
     .settings-status {margin-right:auto}
     .settings-retry {padding:3px 6px;color:var(--brand);font-weight:600}
     .settings-version {font-variant-numeric:tabular-nums;color:var(--faint)}
+    .settings-updates {display:flex;gap:16px;flex-wrap:wrap;width:100%}
+    .settings-updates a {color:var(--brand);font-weight:550;padding-block:3px}
+    .settings-updates a:hover {text-decoration:underline}
   }
   .primary {color:white;background:var(--cta);font-weight:550;padding:0 16px;height:39px;box-shadow:0 2px 5px #5238b622}
   button.primary:enabled:hover {color:white;background:#5931be}

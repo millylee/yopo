@@ -21,7 +21,8 @@ MOBILE = {"width": 320, "height": 720}
 
 def exercise(page):
     state = dict(
-        ok=True, revision=1, daemonVersion="7.3.1", navigationVersion=1, navigationRevision=1,
+        ok=True, revision=1, daemonVersion="7.3.1", buildId="abcdef12", buildChannel="preview",
+        navigationVersion=1, navigationRevision=1,
         spacePrefsVersion=1, locale="zh-CN", syncPaused=False, snapshots=[], sync=[], nodes=[],
         spaces=[dict(id="work", name="工作"), dict(id="home", name="家庭")],
         defaultSync=dict(kind="local", lastSync=None, error=None, dirty=False,
@@ -125,6 +126,10 @@ def exercise(page):
     expect(sync).to_contain_text("S3")
     expect(status).to_contain_text("本地服务已连接")
     expect(panel).to_contain_text(state["daemonVersion"])
+    expect(panel.locator(".settings-version")).to_contain_text("预览版 · v7.3.1 · abcdef12")
+    links = panel.locator(".settings-updates a")
+    expect(links.nth(0)).to_have_attribute("href", "https://yopo.milly.me/#install")
+    expect(links.nth(1)).to_have_attribute("href", "https://github.com/millylee/yopo/releases")
     expect(retry).to_have_count(0)
     check_layout()
     view_storage("webdav")
@@ -205,8 +210,15 @@ def exercise(page):
 
     # Use the app's visibility refresh path, without waiting for a polling interval.
     state["daemonVersion"] = "7.3.2"
+    state["buildChannel"] = "release"
+    state["buildId"] = "12345678"
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(panel).to_contain_text("7.3.2")
+    expect(panel).to_contain_text("Release · v7.3.2 · 12345678")
+    del state["buildChannel"], state["buildId"]
+    page.reload()
+    open_settings()
+    expect(panel.locator(".settings-version")).to_have_text("v7.3.2")
     offline = True
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(trigger).to_have_attribute("data-alert", "offline")

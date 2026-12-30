@@ -14,6 +14,7 @@ export function messageOf(error: unknown) {
 function unchanged(previous: WebState | null, incoming: WebState) {
   return previous?.revision === incoming.revision &&
     previous.daemonVersion === incoming.daemonVersion &&
+    previous.buildChannel === incoming.buildChannel && previous.buildId === incoming.buildId &&
     previous.navigationVersion === incoming.navigationVersion && previous.navigationRevision === incoming.navigationRevision &&
     previous.navigationTransferVersion === incoming.navigationTransferVersion &&
     previous.publicConflict === incoming.publicConflict && previous.transferVersion === incoming.transferVersion &&

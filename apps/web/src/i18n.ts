@@ -10,6 +10,11 @@ export function setLocale(value?: Locale) {
 
 // UI copy only. Never translate stored titles, folder names, or user data.
 const messages = {
+  "本地构建": ["本機組建", "Local build"],
+  "预览版": ["預覽版", "Preview"],
+  "正式版": ["正式版", "Release"],
+  "查看更新": ["查看更新", "Get updates"],
+  "更新说明": ["更新說明", "Release notes"],
   "展示备份超过上限": ["顯示備份超過上限", "Navigation backup exceeds the size or item limit."],
   "展示备份超过 20 MiB": ["顯示備份超過 20 MiB", "Navigation backup exceeds 20 MiB."],
   "备份文件格式无效": ["備份檔案格式無效", "Invalid backup format."],

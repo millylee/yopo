@@ -2,8 +2,69 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { browser } from 'wxt/browser'
 import { BrandLogo } from '@yopo/ui'
+import type { HostInfo } from '@yopo/protocol'
+import { createNativeClient } from '@yopo/sdk'
+import { send } from '../../adapters/runtime'
 import { asLocale, currentLocale, initializeLocale, t } from '../../i18n'
 import '../dashboard/surface.css'
+
+function DesktopVersion() {
+  const [info, setInfo] = useState<HostInfo | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  async function check() {
+    setChecking(true)
+    setUnavailable(false)
+    setInfo(null)
+    try {
+      // Ask the registered executable only. Never wake the service or query
+      // bookmarks, stores or the network just because Options was opened.
+      setInfo(await createNativeClient(send).request({ action: 'hostInfo', wake: false }))
+    } catch {
+      setUnavailable(true)
+    } finally {
+      setChecking(false)
+    }
+  }
+  const channel = info?.buildChannel && {
+    local: t('本地构建', '本機組建', 'Local build'),
+    preview: t('预览版', '預覽版', 'Preview'),
+    release: t('正式版', '正式版', 'Release'),
+  }[info.buildChannel]
+  return (
+    <section className="desktop-version">
+      <div className="line">
+        <span>{t('本机程序', '本機程式', 'Desktop app')}</span>
+        <button id="check-version" type="button" disabled={checking} onClick={check}>
+          {checking ? t('检测中…', '檢查中…', 'Checking…') : t('检测版本', '檢查版本', 'Check version')}
+        </button>
+      </div>
+      <p className="muted" role="status" id="host-version">
+        {info && [`v${info.hostVersion}`, channel, info.buildId].filter(Boolean).join(' · ')}
+        {unavailable && t(
+          '无法检测本机程序。请确认已安装并注册到当前浏览器。',
+          '無法檢查本機程式。請確認已安裝並註冊到目前的瀏覽器。',
+          'Check that the desktop app is installed and registered with this browser.',
+        )}
+      </p>
+      <p className="muted">
+        {t(
+          '商店版扩展由浏览器更新。桌面程序可通过官网安装命令更新。',
+          '商店版擴充功能由瀏覽器更新。桌面程式可透過官網安裝指令更新。',
+          'Your browser updates store extensions. Run the website’s install command to update the desktop app.',
+        )}
+      </p>
+      <div className="line">
+        <a href="https://yopo.milly.me/#install" target="_blank" rel="noopener noreferrer">
+          {t('查看更新', '查看更新', 'Get updates')} ↗
+        </a>
+        <a href="https://github.com/millylee/yopo/releases" target="_blank" rel="noopener noreferrer">
+          {t('更新说明', '更新說明', 'Release notes')} ↗
+        </a>
+      </div>
+    </section>
+  )
+}
 
 function Options({ showPublic, openNew }: { showPublic: boolean; openNew: boolean }) {
   const [language, setLanguage] = useState(currentLocale())
@@ -28,7 +89,7 @@ function Options({ showPublic, openNew }: { showPublic: boolean; openNew: boolea
     <main className="options">
       <header>
         <BrandLogo lightSrc="/icons/yopo.svg" darkSrc="/icons/yopo-dark.svg" alt="Yopo" width={112} />
-        <span className="muted">v{manifest.version}</span>
+        <span className="muted">{t('扩展', '擴充功能', 'Extension')} v{manifest.version}</span>
       </header>
       <h1>{t('扩展设置', '擴充功能設定', 'Extension settings')}</h1>
       <form
@@ -96,6 +157,9 @@ function Options({ showPublic, openNew }: { showPublic: boolean; openNew: boolea
             'You can change the shortcut in your browser’s extension settings.',
           )}
         </p>
+        <hr />
+        <DesktopVersion />
+        <hr />
         <div className="line">
           <button type="submit" id="save" disabled={saving}>
             {t('保存设置', '儲存設定', 'Save settings')}
