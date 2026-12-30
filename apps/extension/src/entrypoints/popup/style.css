@@ -141,6 +141,10 @@ select:disabled { opacity: 1; cursor: default; }
 #info:is([data-phase=failed],[data-phase=review]) strong,
 #provider-health:is([data-state=conflict],[data-state=error]) { color: var(--warn); }
 .audit > button + button { float: right; }
+.audit { scroll-margin-top: 8px; }
+#manage:has(.audit[data-expanded=true]) .actions { position: static; }
+#live-comparison { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+#sync-audit-live { width: 100%; color: var(--accent); font-size: 13px; margin-top: 6px; }
 .audit p { margin: 3px 0; font-size: 12px; }
 .audit-warning { color: var(--warn); }
 .audit-scope { overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--line);

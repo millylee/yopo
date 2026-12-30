@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { auditSync } from '../src/adapters/syncAudit.ts'
+import { auditSync, auditLive } from '../src/adapters/syncAudit.ts'
 
 const folder = (id, children = [], title = id) => ({ id, title, children, syncing: false })
 const link = (id, title = id) => ({ id, title, url: 'https://private.invalid/', syncing: false })
@@ -98,4 +98,26 @@ test('reject mixed revisions, changed native trees, incorrect pagination and mis
     if (!request.offset) tree[0].children[0].children.push(link('new'))
     return pages[request.offset ? 1 : 0]
   }))
+})
+
+test('only explicit live comparison consumes a ticket and cannot substitute the last checkpoint', async () => {
+  const { run, pages, sent } = fixture()
+  const ticket = 'f03bb257-3a2a-4e88-a983-0e9e11d9dd7e'
+  pages[1].auditTicket = ticket
+  const report = await run()
+  assert.ok(sent.every(request => request.action === 'syncAudit'))
+  const live = await auditLive(report, async request => {
+    assert.deepEqual(request, { action: 'syncAuditLive', ticket, confirmed: true, wake: false })
+    return { ok: true, revision: 6,
+      activeLive: { kind: 'webdav', count: 4, at: 124, localOnly: 1, remoteOnly: 3, changed: 1 } }
+  })
+  assert.equal(live.personal.count, 4)
+  assert.equal(live.personal.remoteOnly, 3)
+  assert.equal(report.personal.remote.diff.count, 3)
+  assert.equal((await auditLive(report, async () => ({ok:true,revision:6}))).personal, undefined)
+  assert.equal((await auditLive(report, async () => ({ok:true,revision:7}))).error, 'retry')
+  assert.equal((await auditLive(report, async () => ({ok:false,reason:'cooldown'}))).error, 'cooldown')
+  for (const extra of [{ticket: undefined}, {cloudPaused: true}]) {
+    await auditLive({ ...report, ...extra }, () => assert.fail('must not contact provider'))
+  }
 })

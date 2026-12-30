@@ -15,11 +15,38 @@ export type AuditRow = {
 }
 export type SyncAudit = {
   active: string
+  revision: number
+  cloudPaused: boolean
+  ticket?: string
   paused: boolean
   checkedAt: number
   unavailable?: 'offline' | 'source' | 'busy'
   personal: AuditRow
   shared?: AuditRow
+}
+
+export type LiveComparison = {
+  personal?: RemoteDiff
+  shared?: RemoteDiff
+  error?: 'paused' | 'busy' | 'cooldown' | 'retry'
+}
+
+export async function auditLive(
+  audit: SyncAudit, send: (request: Extract<NativeRequest, { action: 'syncAuditLive' }>) => Promise<unknown>,
+): Promise<LiveComparison> {
+  if (!audit.ticket || audit.cloudPaused) return { error: 'retry' }
+  const reply = await send({ action: 'syncAuditLive', ticket: audit.ticket, confirmed: true, wake: false })
+  if (!isObject(reply)) return { error: 'retry' }
+  if (reply.ok !== true || reply.revision !== audit.revision) {
+    const { reason } = reply
+    return { error: reason === 'paused' || reason === 'busy' || reason === 'cooldown' ? reason : 'retry' }
+  }
+  // No fallback to a cached count. One destination can fail while the
+  // other returns an independently validated object.
+  return {
+    personal: checkpoint(reply.activeLive, audit.personal.local).diff,
+    shared: audit.shared ? checkpoint(reply.publicLive, audit.shared.local).diff : undefined,
+  }
 }
 
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v)
@@ -71,7 +98,12 @@ async function desktop(spaceId: string, send: ReadHost) {
         typeof tag === 'string' && /^[0-9a-f]{64}$/.test(tag))
       nodes.set(id, { space, parent, folder: kind === 'folder', tag })
     }
-    if (page.nextOffset === null) return { nodes, shared, activeBase: page.activeBase, publicBase: page.publicBase }
+    if (page.nextOffset === null) return {
+      nodes, shared, revision, activeBase: page.activeBase, publicBase: page.publicBase,
+      cloudPaused: page.cloudPaused === true,
+      ticket: typeof page.auditTicket === 'string' && /^[0-9a-f-]{36}$/.test(page.auditTicket)
+        ? page.auditTicket : undefined,
+    }
     check(page.entries.length > 0 && page.nextOffset === nodes.size)
   }
 }
@@ -176,7 +208,8 @@ export async function auditSync(
   if (actual) check(equal(before, boardFrom(await tree(), b)))
   check(equal(state, await read()))
   return {
-    active: b.active, paused: !!state.paused, checkedAt: Date.now(), unavailable,
+    active: b.active, revision: local.revision, cloudPaused: local.cloudPaused, ticket: local.ticket,
+    paused: !!state.paused, checkedAt: Date.now(), unavailable,
     personal: compare(local.nodes, actual, b.active, local.activeBase),
     shared: local.shared ? compare(local.nodes, actual, PUBLIC_SPACE, local.publicBase) : undefined,
   }

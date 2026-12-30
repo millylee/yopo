@@ -5,7 +5,7 @@ import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
 import { badge, nativeWatcher, providers, send, storage } from '../adapters/runtime'
-import { auditSync, type AuditScope } from '../adapters/syncAudit'
+import { auditLive, auditSync, type AuditScope, type SyncAudit } from '../adapters/syncAudit'
 import { hasManagementFolder, writebackTime } from '../adapters/syncHealth'
 import { cancelNavigationRefresh, observeNavigation, refreshNavigation } from '../adapters/navigationCache'
 import { captureRequest } from '../adapters/capture'
@@ -308,8 +308,9 @@ export default defineBackground(() => {
     await watcher.start().catch(() => providers.reset())
     return result
   }
+  let latestAudit: SyncAudit | undefined
   browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand |
-    { cmd: 'syncAudit' }, sender, respond) => {
+    { cmd: 'syncAudit' } | { cmd: 'syncAuditLive'; ticket: string; confirmed: true }, sender, respond) => {
     if (sender.id !== browser.runtime.id) return false
     const fromManager = sender.url === new URL('/manage.html', browser.runtime.getURL('/')).href
     const fromRestore = sender.url === new URL('/restore.html', browser.runtime.getURL('/')).href
@@ -319,13 +320,25 @@ export default defineBackground(() => {
         if (fromManager || fromRestore) throw new Error('请求来源无效。')
         // Serialize with writes, but do not enter the sync pipeline. Reading
         // status through the bridge could auto-pause or update a binding.
-        return auditSync(
+        latestAudit = undefined
+        latestAudit = await auditSync(
           async () => await browser.storage.local.get([
             'binding', 'paused', 'job', 'joinJob', 'attachJob', 'transferJob', 'restoreJob',
             'migrationJob', 'privateIndex', 'sourceSnapshot', 'nativeInput',
           ]) as AuditScope,
           () => tracked.api.getTree(), send,
         ).catch(() => { throw new Error('无法完成只读核对。') })
+        return latestAudit
+      }
+      if (message.cmd === 'syncAuditLive') {
+        const audit = latestAudit
+        if (fromManager || fromRestore || message.confirmed !== true ||
+            !audit?.ticket || message.ticket !== audit.ticket) throw new Error('核对已失效。')
+        const { binding } = await storage.get('binding')
+        if (audit !== latestAudit || binding?.active !== audit.active) throw new Error('核对已失效。')
+        const result = await auditLive(audit, send).catch(() => ({ error: 'retry' as const }))
+        if (audit !== latestAudit) throw new Error('核对已失效。')
+        return result
       }
       if (message.cmd === 'captureCheck' || message.cmd === 'captureSave') {
         if (fromManager || fromRestore) throw new Error('请求来源无效。')
@@ -348,7 +361,10 @@ export default defineBackground(() => {
       } else if (!fromManager && !fromRestore) return run(message)
       throw new Error('请求来源无效。')
     }
-    enqueue(action).then(
+    // A slow provider must not block native edits, pause or recovery. The
+    // daemon checks the revision both before and after this independent GET.
+    const task = message.cmd === 'syncAuditLive' ? action() : enqueue(action)
+    task.then(
       (result) => respond({ result }),
       (error) => respond({ error: error.message }),
     )
@@ -358,6 +374,8 @@ export default defineBackground(() => {
     if (area !== 'local') return
     events.sourceChanged(changes)
     const next = changes.binding?.newValue, previous = changes.binding?.oldValue
+    if (isObject(previous) && (!isObject(next) || next.clientId !== previous.clientId ||
+        next.active !== previous.active)) latestAudit = undefined
     if (changes.paused?.newValue || changes.navigationBlocked?.newValue ||
         changes.dashboardPublic?.newValue === false ||
         (isObject(previous) && (!isObject(next) || next.clientId !== previous.clientId ||
