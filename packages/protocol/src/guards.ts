@@ -28,10 +28,16 @@ function isNode(value: unknown): value is NodeRecord {
     (value.deletedAt === null || Number.isSafeInteger(value.deletedAt))
 }
 
+export function validBuildInfo(value: Record<string, unknown>) {
+  return (value.buildChannel === undefined || ['local','preview','release'].some(c => c === value.buildChannel)) &&
+    (value.buildId === undefined || (typeof value.buildId === 'string' && /^[a-f0-9]{8}$/i.test(value.buildId)))
+}
+
 export function isRemoteState(value: unknown): value is RemoteState {
   return isObject(value) && Number.isSafeInteger(value.revision) &&
     (value.protocolVersion === undefined || value.protocolVersion === protocolVersion) &&
     (value.daemonVersion === undefined || typeof value.daemonVersion === 'string') &&
+    validBuildInfo(value) &&
     (value.navigationVersion === undefined || Number.isSafeInteger(value.navigationVersion)) &&
     (value.navigationRevision === undefined || (typeof value.navigationRevision === 'number' &&
       Number.isSafeInteger(value.navigationRevision) && value.navigationRevision >= 0)) &&

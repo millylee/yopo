@@ -176,6 +176,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
     if msg["action"] == "state" || msg["action"] == "open" {
         v["protocolVersion"] = json!(crate::PROTOCOL_VERSION);
         v["daemonVersion"] = json!(env!("CARGO_PKG_VERSION"));
+        crate::annotate_build(&mut v);
     }
     if msg["action"] == "state" && !ipc {
         let (locale, paused) = app.preferences()?;

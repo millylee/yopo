@@ -29,6 +29,14 @@ use std::{
 // Wire compatibility is independent of browser store release numbers.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+fn annotate_build(response: &mut serde_json::Value) {
+    response["buildChannel"] = env!("YOPO_BUILD_CHANNEL").into();
+    let id = env!("YOPO_BUILD_ID");
+    if !id.is_empty() {
+        response["buildId"] = id.into();
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Session {
     port: u16,

@@ -185,8 +185,10 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     // The setup check only proves that the browser can launch this Host.
     // Never wake the daemon, read the library, or trigger a sync for it.
     if action == "hostInfo" {
-        return Ok(json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION"),
-            "protocolVersion":crate::PROTOCOL_VERSION}));
+        let mut info = json!({"ok":true,"hostVersion":env!("CARGO_PKG_VERSION"),
+            "protocolVersion":crate::PROTOCOL_VERSION});
+        crate::annotate_build(&mut info);
+        return Ok(info);
     }
     if protocol.is_some_and(|p| p != crate::PROTOCOL_VERSION) {
         return Ok(json!({"ok":false,"protocolVersion":crate::PROTOCOL_VERSION,

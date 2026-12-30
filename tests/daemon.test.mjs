@@ -68,6 +68,8 @@ test('installer handshake proves host registration without starting a daemon or 
   const result=a.native({action:'hostInfo'})
   assert.equal(result.ok,true)
   assert.match(result.hostVersion,/^\d+\.\d+\.\d+/)
+  assert(['local','preview','release'].includes(result.buildChannel))
+  if (result.buildId || result.buildChannel !== 'local') assert.match(result.buildId,/^[a-f0-9]{8}$/i)
   for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
 })
 
@@ -1247,6 +1249,11 @@ test('native and local HTTP protocol negotiation preserves legacy queues and ref
   const state=a.native({action:'state',protocolVersion:1})
   assert.equal(state.protocolVersion,1)
   assert.equal(state.daemonVersion,info.hostVersion)
+  const web = await a.send()
+  for (const key of ['buildChannel','buildId']) {
+    assert.equal(state[key], info[key])
+    assert.equal(web[key], info[key])
+  }
   assert.equal(state.syncHealth,undefined)
   const health=a.native({action:'state',includeSyncHealth:true,protocolVersion:1}).syncHealth
   assert.deepEqual(health.find(s=>s.spaceId==='work'),{spaceId:'work',kind:'local',lastSync:null,status:'local'})

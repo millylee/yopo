@@ -2,6 +2,22 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createNativeClient, createWebClient } from '../src/index.ts'
 
+test('manual version checks use hostInfo alone and accept legacy hosts', async () => {
+  const calls = []
+  const reply = {ok:true, hostVersion:'0.9.0'}
+  const client = createNativeClient(async message => {
+    calls.push(message)
+    return {...reply}
+  })
+  const message = {action:'hostInfo', wake:false}
+  assert.deepEqual(await client.request(message),reply)
+  Object.assign(reply,{buildChannel:'preview',buildId:'abd374bd'})
+  assert.deepEqual(await client.request(message),reply)
+  reply.buildId = 'unexpected metadata'
+  await assert.rejects(client.request(message),/本机程序/)
+  assert.deepEqual(calls,[message,message,message])
+})
+
 test('incompatible replies block writes until a compatible read confirms a service upgrade', async () => {
   const calls = []
   let version = 99

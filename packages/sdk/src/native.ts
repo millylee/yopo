@@ -1,5 +1,5 @@
 import {
-  type BindingLookup, type BindingProof,
+  type BindingLookup, type BindingProof, type HostInfo, validBuildInfo,
   isObject, isRemoteState, requireCompatible, type ApplyRequest, type BackupRequest, type NativeRequest,
   type NodeRecord, type RemoteState,
   isNavigationCapture, isNavigationOffline, isNavigationOfflineResult, isNavigationResult,
@@ -21,7 +21,7 @@ function bindingProof(data: Record<string, unknown>): data is Record<string, unk
 /** Transport is supplied by the extension. No browser globals in the shared client. */
 export function createNativeClient(send: (request: NativeRequest) => Promise<unknown>) {
   let incompatible = false
-  function request(message: { action: 'hostInfo' }): Promise<{ ok: true; hostVersion: string }>
+  function request(message: { action: 'hostInfo'; wake?: false }): Promise<HostInfo>
   function request(message: { action: 'open' }): Promise<{ ok: true; url: string }>
   function request(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
   function request(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
@@ -58,7 +58,7 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
       throw new Failure(isObject(data) && typeof data.error === 'string'
         ? data.error : '本地服务未回应，请检查 Yopo Native Host 注册。')
     }
-    if (message.action === 'hostInfo' && typeof data.hostVersion !== 'string')
+    if (message.action === 'hostInfo' && (typeof data.hostVersion !== 'string' || !validBuildInfo(data)))
       throw new Error('请检查 Yopo 本机程序是否已升级。')
     if (message.action === 'lookupBinding' && !bindingProof(data))
       throw new Error('无法验证本机切换备份。')
