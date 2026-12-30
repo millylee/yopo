@@ -533,6 +533,93 @@ test('a private exact folder that diverges later cannot cause a second full nati
   assert.deepEqual(h.db.wire,[])
 })
 
+test('an unselected partial folder stays private while other spaces sync and only its destination is blocked',async()=>{
+  const h=overlappingFolder()
+  h.db.nodes.push({...node('chat','飞书','work',null,2048),url:h.lookup('5').url})
+  h.db.spaces.push({id:'study',name:'学习'})
+  const {token}=await h.bridge.preview()
+  await h.bridge.bind({token,active:'home',selected:[]})
+  const parked=h.local.binding.spaces.find(s=>s.id==='work').folder
+  await h.boot().sync()
+  assert.deepEqual(h.lookup(parked).children,[])
+  assert.deepEqual(h.local.binding.links,[])
+  await h.api.create({parentId:h.bar.id,title:'Home item',url:'https://home.invalid/'})
+  const before=clone(h.tree), operations=h.calls.length, backups=h.db.backups.length
+  await assert.rejects(h.boot().switchTo('work'),/固定目录/)
+  assert.deepEqual(h.tree,before)
+  assert.equal(h.local.binding.active,'home')
+  assert.deepEqual(h.db.wire,[])
+  assert.equal(h.calls.length,operations)
+  assert.equal(h.db.backups.length,backups)
+  await h.bridge.sync()
+  assert.equal(h.db.nodes.at(-1).spaceId,'home')
+  await h.bridge.switchTo('study')
+  await h.bridge.switchTo('home')
+  assert.deepEqual(h.lookup(parked).children,[])
+  assert.equal(h.db.wire.length,1)
+  h.lookup('3').title='私人目录'
+  await h.boot().switchTo('work')
+  assert.equal(h.bar.children.filter(n=>n.title==='开发').length,1)
+  assert.deepEqual(h.lookup('3').children.map(n=>n.id),['4'])
+  assert(!h.local.binding.links.some(l=>['3','4'].includes(l.native)))
+  assert.equal(h.db.wire.length,1)
+})
+
+test('an older already-mapped parked tree is never discarded, adopted or exposed beside its partial private copy',async()=>{
+  const h=overlappingFolder()
+  h.lookup('3').title='私人目录'
+  const {token}=await h.bridge.preview()
+  await h.bridge.bind({token,active:'home',selected:[]})
+  const links=clone(h.local.binding.links)
+  assert.equal(links.length,3)
+  h.lookup('3').title='开发'
+  const before=clone(h.tree)
+  await h.boot().sync()
+  await assert.rejects(h.boot().switchTo('work'),/固定目录/)
+  assert.deepEqual(h.tree,before)
+  assert.deepEqual(h.local.binding.links,links)
+  assert.deepEqual(h.db.wire,[])
+  assert(h.db.nodes.every(n=>n.deletedAt===null))
+})
+
+test('an exact fixed tree suppresses a hidden copy without blocking either space or changing ownership',async()=>{
+  const h=overlappingFolder()
+  h.db.nodes.pop()
+  const {token}=await h.bridge.preview()
+  await h.bridge.bind({token,active:'home',selected:[]})
+  const before=clone(h.tree)
+  await h.boot().switchTo('work')
+  assert.equal(h.local.binding.active,'work')
+  await h.boot().switchTo('home')
+  assert.deepEqual(h.tree,before)
+  assert.deepEqual(h.local.binding.links,[])
+  assert.deepEqual(h.db.wire,[])
+})
+
+test('a private account folder blocks an overlapping local destination and a later shared copy before upload',async()=>{
+  const h=overlappingFolder()
+  const account=addAccount(h)
+  h.lookup('3').title='本机目录'
+  h.lookup('23').title='开发'
+  h.lookup('24').url=h.lookup('4').url
+  h.lookup('24').title='GitLab'
+  const {token}=await h.bridge.preview()
+  await h.bridge.bind({token,active:'home',selected:[],allowAccount:true})
+  const parked=h.local.binding.spaces.find(s=>s.id==='work').folder
+  assert.deepEqual(h.lookup(parked).children,[])
+  const before=clone(account)
+  await assert.rejects(h.boot().switchTo('work'),/固定目录/)
+  h.db.transferVersion=1
+  h.db.spaces.push({id:'public',name:'公共空间'})
+  for(const node of h.db.nodes)node.spaceId='public'
+  h.db.revision++
+  await h.api.create({parentId:h.bar.id,title:'Only here',url:'https://private.invalid/'})
+  await assert.rejects(h.boot().switchTo('work'),/固定目录/)
+  assert.deepEqual(account,before)
+  assert.equal(h.local.binding.active,'home')
+  assert.deepEqual(h.db.wire,[])
+})
+
 test('an account folder arriving incrementally remains protected while Chrome populates it',async()=>{
   const h=await dual()
   const {id}=await h.api.create({parentId:h.account.bar.id,title:'开发'})

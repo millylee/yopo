@@ -194,6 +194,58 @@ export function collect(board: NativeNode[], binding: Binding, options: CaptureO
   return { changes, binding: { ...primary.binding, peer: cohort.binding } }
 }
 
+const partialFixed = '固定目录与空间目录部分重合。请在浏览器中核对同名目录，移至其他书签或更名后再同步。'
+
+// Both physical sources share a visible toolbar. Do not let a fresh local
+// projection ignore a private account folder (or vice versa).
+function fixedRoots(board: NativeNode[], b: Binding, offlineAccount?: NativeNode[]) {
+  const pinned = new Map<string, number>()
+  const privateFolders = new Map<string, NativeNode[]>()
+  for (const source of b.peer && (!b.accountOffline || offlineAccount) ? [b, b.peer] : [b]) {
+    const ids = new Set(source.fixed)
+    if (!ids.size) continue
+    const inventory = source === b.peer && b.accountOffline && offlineAccount ? offlineAccount : board
+    for (const item of childrenOf(inventory, source.bar)) {
+      if (!ids.has(item.id)) continue
+      const k = signature(item)
+      pinned.set(k, (pinned.get(k) ?? 0) + 1)
+      if (item.children) {
+        const existing = privateFolders.get(item.title) ?? []
+        existing.push(item)
+        privateFolders.set(item.title, existing)
+      }
+    }
+  }
+  return { pinned, privateFolders }
+}
+
+// Check both sides of the switch. A previous version may already have
+// materialised a conflicting subtree in the destination's parking folder.
+// Nothing in this check creates, retires, or adopts any of its IDs.
+export function checkSwitchFolders(
+  board: NativeNode[], b: Binding, target: string, remote?: RemoteState, offlineAccount?: NativeNode[],
+) {
+  const { pinned, privateFolders } = fixedRoots(board, b, offlineAccount)
+  if (!privateFolders.size) return false
+  function verify(root: NativeNode) {
+    const peers = root.children && privateFolders.get(root.title)
+    if (!peers || pinned.has(signature(root))) return
+    requireSafe(!peers.some(folder => overlapURLs(folder, root)), partialFixed)
+  }
+  for (const side of b.peer && !b.accountOffline ? [b, b.peer] : [b]) {
+    const parked = side.spaces.find(s => s.id === target)
+    if (parked && side.active !== target) childrenOf(board, parked.folder).forEach(verify)
+  }
+  if (remote) {
+    const shared = hasPublicSpace(remote)
+    const { roots, shape } = seedTree(remote.nodes.filter(n =>
+      n.spaceId === target || (shared && n.spaceId === PUBLIC_SPACE)))
+    for (const root of roots)
+      if (root.type === 'folder' && privateFolders.has(root.title)) verify(shape(root))
+  }
+  return true
+}
+
 // Project daemon data outside the space-switch transaction. Remote tombstones
 // move only the root of the retired subtree into the local archive.
 export function projection(
@@ -202,11 +254,12 @@ export function projection(
   remote: RemoteState,
   offlineAccount?: NativeNode[],
 ): Plan {
-  if (!b.peer) return projectOne(board, b, remote)
+  const inventory = fixedRoots(board, b, offlineAccount)
+  if (!b.peer) return projectOne(board, b, remote, inventory)
   const { local, account } = partition(b, remote.nodes)
-  const main = projectOne(board, b, { ...remote, nodes: local }, offlineAccount)
+  const main = projectOne(board, b, { ...remote, nodes: local }, inventory)
   if (b.accountOffline) return main
-  const peer = projectOne(board, b.peer, { ...remote, nodes: account })
+  const peer = projectOne(board, b.peer, { ...remote, nodes: account }, inventory)
   return { steps: [...main.steps, ...peer.steps], binding: { ...main.binding, peer: peer.binding } }
 }
 
@@ -214,7 +267,7 @@ function projectOne(
   board: NativeNode[],
   b: Binding,
   remote: RemoteState,
-  offlineAccount?: NativeNode[],
+  { pinned, privateFolders }: ReturnType<typeof fixedRoots>,
 ): Plan {
   const tree = structuredClone(board)
   const rows = new Map(remote.nodes.map((n) => [n.id, n]))
@@ -248,22 +301,6 @@ function projectOne(
   for (const siblings of children.values()) siblings.sort(byOrder)
   // A fixed entry can already display a daemon record after an HTML restore.
   // Don't create another native copy or confer ownership of the fixed one.
-  const pinned = new Map<string, number>()
-  const privateFolders = new Map<string, NativeNode[]>()
-  for (const source of b.peer && (!b.accountOffline || offlineAccount) ? [b, b.peer] : [b]) {
-    const ids = new Set(source.fixed)
-    const inventory = source === b.peer && b.accountOffline && offlineAccount ? offlineAccount : board
-    for (const item of childrenOf(inventory, source.bar)) {
-      if (!ids.has(item.id)) continue
-      const k = signature(item)
-      pinned.set(k, (pinned.get(k) ?? 0) + 1)
-      if (item.children) {
-        const existing = privateFolders.get(item.title) ?? []
-        existing.push(item)
-        privateFolders.set(item.title, existing)
-      }
-    }
-  }
   function alreadyVisible(root: NodeRecord, remaining: Map<string, number>) {
     if (!remaining.size || current.has(root.id)) return false
     let size = 0,
@@ -280,9 +317,14 @@ function projectOne(
     const copies = remaining.get(k) ?? 0
     // An exact, unselected folder may have diverged since enrolment. Its
     // browser ID remains private. Never materialize another copy alongside it.
-    if (!copies && !mapped && root.type === 'folder' && (root.spaceId === b.active || root.spaceId === PUBLIC_SPACE))
-      requireSafe(!privateFolders.get(root.title)?.some((folder) => overlapURLs(folder, expected)),
-        '固定目录与空间目录部分重合。请在浏览器中核对同名目录，移至其他书签或更名后再同步。')
+    if (!copies && !mapped && root.type === 'folder' &&
+        privateFolders.get(root.title)?.some((folder) => overlapURLs(folder, expected))) {
+      // Delay only a wholly unmapped, hidden subtree. Other spaces remain
+      // usable, and a later rename can clear the conflict without data loss.
+      requireSafe(root.spaceId !== b.active && !(unified && root.spaceId === PUBLIC_SPACE), partialFixed)
+      count -= size
+      return true
+    }
     if (!copies || mapped) return false
     remaining.set(k, copies - 1)
     count -= size
