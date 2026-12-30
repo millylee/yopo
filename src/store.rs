@@ -9,6 +9,7 @@ mod retention;
 mod space_prefs;
 mod sync_health;
 pub use retention::{maintenance, prune_due};
+pub(crate) use sync_health::compare_remote;
 pub use sync_health::{sync_audit, sync_health};
 
 pub fn now() -> i64 {

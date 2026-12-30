@@ -68,6 +68,7 @@ fn protect(
     bail!("当前系统不支持凭据保护，无法使用远端配置")
 }
 
+pub(crate) mod audit;
 mod review;
 mod settings;
 pub(crate) use settings::load as load_config;

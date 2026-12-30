@@ -49,6 +49,16 @@ fn checkpoint(db: &Connection, id: &str, local: &Tree) -> Result<Value> {
     };
     let remote: Snapshot = serde_json::from_str(&raw)?;
     remote.check(id)?;
+    Ok(compare_remote(id, local, &remote, &kind, at))
+}
+
+pub(crate) fn compare_remote(
+    id: &str,
+    local: &Tree,
+    remote: &Snapshot,
+    kind: &str,
+    at: i64,
+) -> Value {
     let count = remote.nodes.values().filter(|n| bookmark(n)).count();
     let mut shared = 0;
     let mut changed = 0;
@@ -60,9 +70,7 @@ fn checkpoint(db: &Connection, id: &str, local: &Tree) -> Result<Value> {
             changed += usize::from(modified(n, local, &remote.nodes));
         }
     }
-    Ok(
-        json!({"kind":kind,"at":at,"count":count,"localOnly":total-shared,"remoteOnly":count-shared,"changed":changed}),
-    )
+    json!({"kind":kind,"at":at,"count":count,"localOnly":total-shared,"remoteOnly":count-shared,"changed":changed})
 }
 
 // Always called while holding the daemon's DB lock. Only IDs, types and

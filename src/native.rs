@@ -203,6 +203,10 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     }
     // Diagnostics are strictly read-only, even if stopped was not recorded
     // (crash or a clean profile). Never enter the wake or durable inbox path.
+    if action == "syncAuditLive" {
+        ensure!(!wake_allowed, "联网核对不能唤醒本机服务");
+        return send(dir, &req).await.context("未连接本机服务");
+    }
     if action == "syncAudit" {
         return send(dir, &req).await.context("未连接本机服务");
     }

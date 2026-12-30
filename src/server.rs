@@ -137,7 +137,8 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
         "checkDesktopUpdate" if !ipc => crate::updates::check(&msg).await?,
         "navigationSite" if !ipc => crate::navigation::site::handle(&app, &msg).await?,
         "navigationTransfer" if !ipc => crate::navigation::transfer::handle(&app, &msg).await?,
-        "syncAudit" if ipc => store::sync_audit(&*app.db()?, &msg)?,
+        "syncAudit" if ipc => sync::audit::preview(&app, &msg)?,
+        "syncAuditLive" if ipc => sync::audit::live(&app, &msg).await?,
         "navigationOffline" if ipc => crate::navigation::extension::offline(&*app.db()?, &msg)?,
         "navigationCapture" if ipc => crate::navigation::extension::capture(&app, &msg).await?,
         "navigationMeta" | "navigationImages" | "navigationSave" | "navigationClearCache"

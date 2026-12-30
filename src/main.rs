@@ -56,6 +56,7 @@ pub struct App {
     dir: PathBuf,
     db: Mutex<Connection>,
     sync_lock: tokio::sync::Mutex<()>,
+    audit_gate: Mutex<sync::audit::Gate>,
     link_check: tokio::sync::Mutex<()>,
     session: Session,
     stop: tokio::sync::Notify,
@@ -73,6 +74,7 @@ impl App {
             dir: dir.to_path_buf(),
             db: Mutex::new(db),
             sync_lock: tokio::sync::Mutex::new(()),
+            audit_gate: Mutex::default(),
             link_check: tokio::sync::Mutex::new(()),
             session: Session {
                 port,
