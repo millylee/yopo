@@ -102,6 +102,16 @@ jobs:
           uv run --no-project --with 'playwright==1.66.0' python -m playwright install chromium
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --no-project --with 'playwright==1.66.0' python scripts/marketing/render.py --locale en
+      - name: Check browser recovery, account transitions and offline writeback in disposable profiles
+        if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && github.ref_protected)
+        timeout-minutes: 12
+        run: |
+          $env:YOPO_TEST_BIN = (Resolve-Path target/release/yopo.exe).Path
+          $env:YOPO_TEST_EXTENSION = (Resolve-Path apps/extension/.output/chrome-mv3).Path
+          foreach ($test in 'rediscover_binding', 'folder_merge', 'sync_audit', 'sync_health', 'chromium', 'scope_change', 'unified', 'management') {
+            uv run --no-project --with 'playwright==1.66.0' python "apps/extension/tests/${test}_smoke.py"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Validate archives, build source ZIP and checksums
         env:
           INCLUDE_STORE_MEDIA: ${{ github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && github.ref_protected) }}
