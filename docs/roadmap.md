@@ -15,6 +15,8 @@
 
 ## 0.9.1 双向同步与接入
 
+扩展的端到端测试使用临时 Chromium 配置、独立本机服务和模拟的 Native Messaging 连接。测试不修改日常浏览器，也不代表已经验证商店更新、实际的系统注册或 Google 云端传播。
+
 | 优先级 | 待办 | 验收条件 |
 | --- | --- | --- |
 | P0 | [Chrome 新增书签回写](#优先处理) | 关闭弹窗后新增，目标空间能收到一条。服务重启后能补交，重复同步无副本 |
@@ -67,6 +69,9 @@
 [Chrome 书签事件](https://developer.chrome.com/docs/extensions/reference/api/bookmarks)和 [Firefox 移动事件](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/onMoved)提供了父级和索引等线索。不要假定所有浏览器都发送同一组事件。Chrome 批量导入需考虑开始和结束事件，其他实现需能从完整书签树恢复。
 
 - [x] 隔离 Chromium 使用原生 API 模拟新增、重排、私有子项拖出及恢复。见 [native_input_smoke.py](../apps/extension/tests/native_input_smoke.py) 和[核心回归](../packages/bookmark-core/tests/bridge.test.mjs)。
+- [x] [换扩展 ID 后找回绑定](../apps/extension/tests/rediscover_binding_smoke.py)。停用原扩展，核对当前空间与上一次切换前不同的场景。验证两边新增、确认后暂停、继续后重复同步、保留本机存档和关闭弹窗后的回写。
+- [x] [部分重合的目录](../apps/extension/tests/folder_merge_smoke.py)。核对同名目录的共同与新增条目、撤回选择、重新确认和私有边界。
+- [x] [回写状态与重试](../apps/extension/tests/sync_health_smoke.py)。核对暂停时保留书签、待确认时不报成功，以及重试复用原操作 ID。
 - [ ] 用实际鼠标和收藏弹窗走完上表，覆盖 Chrome、Edge 与 Firefox。API 模拟无法证明弹窗的默认落点、鼠标手势和浏览器事件时序。
 - [ ] 比较三种改进的效果。保留原生切换并减少目录写入，提供只托管指定目录模式，增加可选的 Yopo 收藏面板。验收时统计最近 5 个目录里内部目录的占比、误存恢复步数和同步副本数。
 

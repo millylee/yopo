@@ -85,6 +85,9 @@ uv run apps/extension/tests/scope_change_smoke.py
 uv run apps/extension/tests/unified_smoke.py
 uv run apps/extension/tests/profile_recovery_smoke.py
 uv run apps/extension/tests/profile_migration_smoke.py
+uv run apps/extension/tests/rediscover_binding_smoke.py
+uv run apps/extension/tests/folder_merge_smoke.py
+uv run apps/extension/tests/sync_health_smoke.py
 uv run apps/extension/tests/quick_save_smoke.py
 uv run apps/extension/tests/dashboard_smoke.py
 uv run apps/extension/tests/capture_smoke.py
@@ -96,6 +99,8 @@ uv run apps/extension/tests/capture_smoke.py
 - `management_smoke.py` 使用两个临时浏览器配置和同一套测试服务，核对公共目录层级、单独移动子项和切换结果。原生输入、连续改动和待核对条目分别由 `native_*_smoke.py` 覆盖。
 - `scope_change_smoke.py` 和 `unified_smoke.py` 在隔离浏览器中模拟本机及账户目录和消息进程，不登录 Google，无法验证 Google 云端传播时序。
 - `profile_recovery_smoke.py` 和 `profile_migration_smoke.py` 分别验证缺失项恢复和同一配置中的绑定迁移。
+- `rediscover_binding_smoke.py` 用两个扩展 ID 和临时服务验证找回切换前映射、双向新增、私有存档、重复同步和关闭弹窗后的自动回写。
+- `folder_merge_smoke.py` 验证同名目录的差异预览、取消与确认合并。`sync_health_smoke.py` 验证暂停、待回写、重试和空间同步状态。
 - 其余三项覆盖快捷收藏、无服务时的离线导航和截图预览。截图测试使用模拟像素和模拟本机响应，实际工具栏授权需在浏览器中另验。
 
 ### Firefox 与跨浏览器联调
