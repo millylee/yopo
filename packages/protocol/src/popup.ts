@@ -65,8 +65,20 @@ export interface NativeReview {
   active?: string
 }
 
+export type ProviderCheckpoint = {
+  kind: 'local' | 'webdav' | 's3'
+  status: 'local' | 'paused' | 'pending' | 'conflict' | 'error' | 'synced'
+  lastSync: number | null
+}
+
 // Native Host requests and the worker's internal queue never pass through the popup.
 export interface Status {
+  health?: {
+    orphaned?: boolean
+    collecting?: boolean
+    lastWriteback?: number
+    provider?: ProviderCheckpoint
+  }
   review?: NativeReview;
   active?: string;
   scope: Scope;
