@@ -5,16 +5,30 @@ import { useState } from 'react';
 import { sourceLabel } from './Setup';
 export { Setup } from './Setup';
 import { Capture } from './Capture';
+import { SyncHealth } from './SyncHealth';
 import type { MigrationPreview, PopupRequest, Status } from '@yopo/protocol';
 
 type Actions = { send: (message: PopupRequest) => void };
 
-export function Welcome({ send, hostVersion }: Actions & { hostVersion: string }) {
+export function Welcome({ send, hostVersion, orphaned, onRestore }: Actions & {
+  hostVersion: string; orphaned?: boolean; onRestore(): void;
+}) {
   return (
     <section id="welcome">
       <div className="hero" aria-hidden="true">
         <img src="/icons/128.png" width="76" height="76" alt="" />
       </div>
+      {orphaned ? <div id="unbound-recovery">
+        <h1>{t('发现原有的 Yopo 目录', '偵測到既有的 Yopo 目錄', 'Existing Yopo folders found')}</h1>
+        <p role="status">{t(
+          '此扩展尚未绑定，书签栏和空间之间不会自动同步。请保留原目录，在「恢复与迁移」中核对旧绑定。',
+          '此擴充功能尚未綁定，書籤列與空間之間不會自動同步。請保留原目錄，在「還原與移轉」中核對舊綁定。',
+          'The toolbar is not linked to this extension. Changes will not sync in either direction. Keep your folders and review your previous binding.'
+        )}</p>
+        <Button className="primary" id="review-binding" onClick={onRestore}>
+          {t('打开恢复与迁移', '開啟還原與移轉', 'Open recovery and migration')}
+        </Button>
+      </div> : <>
       <h1>{t('让书签栏跟着空间切换', '讓書籤列隨空間切換', 'Switch your bookmarks with your space')}</h1>
       <p>
         {t(
@@ -26,7 +40,8 @@ export function Welcome({ send, hostVersion }: Actions & { hostVersion: string }
       <Button id="preview" className="primary" onClick={() => send({ cmd: 'preview' })}>
         {t('连接服务并预览', '連接服務並預覽', 'Connect and preview')}
       </Button>
-      <small>{t('预览不会修改书签。', '預覽不會修改書籤。', 'Previewing does not change your bookmarks.')}</small>
+      <small>{t('尚未绑定。预览不会修改书签。', '尚未綁定。預覽不會修改書籤。', 'Not connected. Previewing does not change your bookmarks.')}</small>
+      </>}
       <div id="host-check">
         <span role="status">
           {hostVersion
@@ -438,7 +453,6 @@ export function Manage({
     job,
     paused,
     missing,
-    lastSync,
     scopeIssue,
     review,
   } = state;
@@ -649,28 +663,7 @@ export function Manage({
           </Button>
         </div>
       )}
-      <p id="info" role="status">
-        {blocked
-          ? t('等待核对书签目录', '等待核對書籤目錄', 'Check bookmark folders')
-          : paused
-            ? t(
-                '已暂停，恢复后将核对期间的编辑。',
-                '已暫停，繼續後將核對期間的編輯。',
-                'Paused. Changes will be reviewed on resume.',
-              )
-            : review
-              ? t(
-                  '请先核对书签，再切换空间。',
-                  '請先核對書籤，再切換空間。',
-                  'Review bookmarks before switching spaces.',
-                )
-              : lastSync
-                ? t('上次本机同步 ', '上次本機同步 ', 'Last local sync ') +
-                  new Date(lastSync).toLocaleTimeString(currentLocale())
-                : t('等待本机服务', '等待本機服務', 'Waiting for Yopo')}
-        {pending > 0 && t(' · 待确认 ', ' · 待確認 ', ' · Pending ') + pending + t(' 批', ' 批', ' batches')}
-        {job && t(' · 待恢复 ', ' · 待還原 ', ' · To recover ') + job.done + '/' + job.total}
-      </p>
+      <SyncHealth state={state} />
       <div className="row actions">
         <Button id="sync" className="primary" disabled={blocked || paused} onClick={() => send({ cmd: 'sync' })}>
           {job ? t('重试恢复', '重試還原', 'Retry recovery') : t('立即同步', '立即同步', 'Sync now')}

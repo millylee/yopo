@@ -4,7 +4,8 @@ import { Bridge, NativeDragPending, ProfileRecovery } from '@yopo/bookmark-core'
 import { bookmarkAdapter } from '../adapters/bookmarks'
 import { InputBusy, NativeEvents } from '../adapters/nativeEvents'
 import { ownBookmarkEvents } from '../adapters/ownBookmarkEvents'
-import { badge, nativeWatcher, storage } from '../adapters/runtime'
+import { badge, nativeWatcher, providers, storage } from '../adapters/runtime'
+import { hasManagementFolder, writebackTime } from '../adapters/syncHealth'
 import { cancelNavigationRefresh, observeNavigation, refreshNavigation } from '../adapters/navigationCache'
 import { captureRequest } from '../adapters/capture'
 import type { CaptureCommand } from '../navigation'
@@ -19,11 +20,13 @@ import {
 } from '@yopo/protocol'
 
 const alarm = 'yopo-reconcile'
+const retryAlarm = 'yopo-retry-capture'
 type Request = PopupRequest | { cmd: 'event' }
 
-async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
+async function readStatus(scopeIssue: Status['scopeIssue'], collecting = false): Promise<Status> {
   const {
     binding: b,
+    revision,
     publicConflict,
     transferVersion,
     transferJob,
@@ -39,6 +42,7 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
     attachJob,
   } = await storage.get([
     'binding',
+    'revision',
     'lastSync',
     'publicConflict',
     'transferVersion',
@@ -57,6 +61,11 @@ async function readStatus(scopeIssue: Status['scopeIssue']): Promise<Status> {
   const spaces=b?.spaces.filter(s=>s.id===b.active || !s.archived)
     .sort((a,b)=>(ordered.get(a.id)??Infinity)-(ordered.get(b.id)??Infinity))
   return {
+    health: b ? {
+      collecting,
+      lastWriteback: writebackTime((await browser.storage.local.get('writeback')).writeback, b.clientId),
+      provider: providers.active(b.active, revision),
+    } : undefined,
     active: b?.active ?? joinJob?.initial[0]?.active,
     scope: b?.scope ?? 'local',
     spaces,
@@ -113,7 +122,14 @@ export default defineBackground(() => {
       watcher.stop()
       await badge('Ⅱ')
     }
-    const value = await readStatus(issue)
+    const value = await readStatus(issue, events.pending)
+    if (!value.active) {
+      // A store install has its own storage even in a previously connected
+      // profile. Do not re-import the existing bar or infer the old identity.
+      const orphaned = hasManagementFolder(await tracked.api.getTree())
+      value.health = { orphaned }
+      await badge(orphaned ? '?' : value.paused ? 'Ⅱ' : '')
+    }
     if (!issue && value.active && !value.job) {
       try {
         value.review = await bridge.nativeReview()
@@ -125,7 +141,7 @@ export default defineBackground(() => {
     return value
   }
   let queue: Promise<void> = Promise.resolve()
-  let scheduled: 'local' | 'refresh' | undefined
+  let scheduled: 'local' | 'refresh' | 'retry' | undefined
   function enqueue<T>(work: () => Promise<T>) {
     const task = queue.then(work)
     queue = task.then(
@@ -222,7 +238,9 @@ export default defineBackground(() => {
       events.complete()
       if (message.cmd === 'resume' && (await bridge.checkSource())) return await status()
       await storage.set(message.cmd === 'resume' ? { problem: null, paused: false } : { problem: null })
-      await watcher.start()
+      // A notification port can disappear after the operation committed.
+      // The periodic alarm still reconciles without replaying a popup command.
+      await watcher.start().catch(() => providers.reset())
       const result = await status()
       if (!result.scopeIssue) await badge(result.review ? '?' : '')
       if (!result.scopeIssue && !result.paused && !result.job && !result.review && !result.pending)
@@ -248,7 +266,7 @@ export default defineBackground(() => {
       throw error
     }
   }
-  function schedule(kind: 'local' | 'refresh' = 'refresh') {
+  function schedule(kind: 'local' | 'refresh' | 'retry' = 'refresh') {
     if (scheduled) {
       if (kind === 'refresh') scheduled = kind
       return
@@ -257,10 +275,22 @@ export default defineBackground(() => {
     void enqueue(async () => {
       // A manual sync or switch ahead of this timer may already have consumed
       // the same burst. Never discard an independent watcher or alarm refresh.
-      const consumed = scheduled === 'local' && !events.pending
+      const reason = scheduled
+      const consumed = reason === 'local' && !events.pending
       scheduled = undefined
       if (consumed) return
-      await run({ cmd: 'event' })
+      // A durable one-shot retry survives worker suspension and a short Host
+      // outage. It never authorizes an edit, consumes a review or wakes a
+      // deliberately stopped daemon. The regular alarm handles longer outages.
+      if (reason === 'retry' && !events.pending && !(await storage.get('outbox')).outbox?.length) return
+      try {
+        await run({ cmd: 'event' })
+      } catch {
+        if (reason === 'retry') return
+        const { outbox, paused, restoreJob } = await storage.get(['outbox', 'paused', 'restoreJob'])
+        if (outbox?.length && !paused && !restoreJob && !(await browser.alarms.get(retryAlarm)))
+          await browser.alarms.create(retryAlarm, { delayInMinutes: 0.5 })
+      }
     })
   }
 
@@ -274,7 +304,7 @@ export default defineBackground(() => {
     events.complete()
     await storage.set({ problem: null })
     await badge('')
-    await watcher.start()
+    await watcher.start().catch(() => providers.reset())
     return result
   }
   browser.runtime.onMessage.addListener((message: PopupRequest | ManagerRequest | RecoveryRequest | CaptureCommand, sender, respond) => {
@@ -329,6 +359,7 @@ export default defineBackground(() => {
   api.onImportEnded?.addListener(() => events.importEnded())
   browser.alarms.onAlarm.addListener((e) => {
     if (e.name === alarm) schedule()
+    if (e.name === retryAlarm) schedule('retry')
   })
   browser.runtime.onStartup.addListener(() => schedule())
   browser.runtime.onInstalled.addListener(() => schedule())
