@@ -62,7 +62,30 @@ export interface BackupRequest {
   backup: { before: NativeNode[]; binding: InitialBinding | Binding }
 }
 
+// Only local root IDs are sent to the host. The old snapshot stays on disk.
+export interface BindingLookup {
+  action: 'lookupBinding'
+  bar: string
+  other: string
+  store: string
+  folders: string[]
+}
+
+export interface BindingProof {
+  ok: true
+  at: number
+  clientId: string
+  active: string
+  archive: string
+  fixed: string[]
+  spaces: [string, string][]
+  links: [string, string][]
+  beforeDigest: string
+  recordsDigest: string
+}
+
 export type NativeRequest =
+  | BindingLookup
   | NavigationOffline
   | NavigationCapture
   | { action: 'hostInfo' }
@@ -87,6 +110,7 @@ export interface RemoteState {
 }
 
 export type NativeResponse =
+  | BindingProof
   | NavigationOfflineResult
   | NavigationResult
   | { ok: false; error: string }

@@ -1,5 +1,7 @@
 //! Host process: native messaging frames in, authenticated loopback commands out.
 //! No logs on stdout. The separate inbox can accept operations without starting the daemon.
+mod lookup;
+
 use crate::{App, Session, model::check_id, server::MAX, store};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, params};
@@ -189,6 +191,9 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
     if protocol.is_some_and(|p| p != crate::PROTOCOL_VERSION) {
         return Ok(json!({"ok":false,"protocolVersion":crate::PROTOCOL_VERSION,
             "error":"扩展与本机程序协议不兼容，未提交改动。请先升级并核对备份。"}));
+    }
+    if action == "lookupBinding" {
+        return lookup::find(dir, &req);
     }
     ensure!(
         matches!(
