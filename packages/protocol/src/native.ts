@@ -85,6 +85,7 @@ export interface BindingProof {
 }
 
 export type NativeRequest =
+  | { action: 'syncAudit'; spaceId: string; offset: number; revision?: number; wake: false }
   | BindingLookup
   | NavigationOffline
   | NavigationCapture

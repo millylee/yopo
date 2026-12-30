@@ -9,7 +9,7 @@ mod retention;
 mod space_prefs;
 mod sync_health;
 pub use retention::{maintenance, prune_due};
-pub use sync_health::sync_health;
+pub use sync_health::{sync_audit, sync_health};
 
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
