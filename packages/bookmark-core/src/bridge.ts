@@ -4,6 +4,7 @@ import { quickOptions, quickPlan } from './quick.ts'
 import { createNativeClient, NativeRejection, type NativeClient } from '@yopo/sdk'
 import { attachSpace, finishJoin, previewSources, startJoin } from './provision.ts'
 import { additionalPair, inspectUnified, snapshotSources, reconnectCandidate } from './sources.ts'
+import { resumeRelink } from './recovery.ts'
 import { inspectSource, LocalMigration } from './migration.ts'
 import { boardFrom, equal, requireSafe, resume, switchPlan } from './tree.ts'
 import { checkSwitchFolders, collect, projection } from './reconcile.ts'
@@ -522,7 +523,12 @@ export class Bridge {
     )
     const issue = await this.checkSource()
     if (issue) throw new Error(issue.message)
-    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob'])
+    const pending = await this.storage.get(['job', 'progress', 'joinJob', 'attachJob', 'transferJob', 'relinkPending'])
+    if (pending.relinkPending) {
+      requireSafe(wake && !switchTarget && !approved.length, '找回绑定后书签已变化。请在「恢复与迁移」重新核对首次同步。')
+      const first = await resumeRelink(this.api, this.storage, this.client, this.beforeCapture)
+      return this.projectSync(first.board, first.binding, first.remote)
+    }
     requireSafe(!pending.joinJob && !pending.attachJob, '接入任务尚未完成，请先恢复。')
     if (pending.transferJob) {
       requireSafe(!pending.job, '有多个未完成的操作，请先核对备份。')
@@ -595,6 +601,10 @@ export class Bridge {
     const remote = checked && !writing ? checked : await this.state(wake)
     if (target && (remote !== checked || b.peer))
       checkSwitchFolders(board, b, target, remote, offlineAccount)
+    await this.projectSync(board, b, remote, offlineAccount)
+  }
+
+  private async projectSync(board: NativeNode[], b: Binding, remote: RemoteState, offlineAccount?: NativeNode[]) {
     // A Web transfer can make projection wait for a newly discovered space.
     // The user must still be able to see and attach it from the popup.
     await this.storage.set({

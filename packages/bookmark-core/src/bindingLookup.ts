@@ -1,7 +1,7 @@
 import { hasPublicSpace, PUBLIC_SPACE, type BindingProof, type RecoveryPreview } from '@yopo/protocol'
 import type { NativeClient } from '@yopo/sdk'
-import type { Binding, BookmarksApi, NativeNode, RemoteState } from './types.ts'
-import { boardFrom, publicRoots, requireSafe, roots } from './tree.ts'
+import type { Binding, BookmarksApi, Link, NativeNode, NodeRecord, RemoteState, StorageState } from './types.ts'
+import { boardFrom, equal, publicRoots, requireSafe, roots } from './tree.ts'
 import { collect, projection } from './reconcile.ts'
 
 const unsupported = '仅支持核对原 Chromium 配置中的单一本机书签来源。'
@@ -80,30 +80,69 @@ function activeSpace(proof: BindingProof, bar: NativeNode, store: NativeNode, li
   return candidates[0]![0]
 }
 
-function uploadList(binding: Binding, after: Binding, additional: Set<string>, remote: RemoteState) {
-  const existing = new Set(remote.nodes.filter(n => n.type === 'bookmark' && !n.deletedAt)
-    .map(n => new URL(n.url).href))
+function uploadList(binding: Binding, after: Binding, additional: Set<string>, remote: RemoteState,
+  prior: Map<string, NodeRecord>) {
+  const existing = new Map<string, NodeRecord[]>()
+  for (const n of remote.nodes) {
+    if (n.type !== 'bookmark' || n.deletedAt !== null) continue
+    const url = new URL(n.url).href
+    const list = existing.get(url) ?? []
+    list.push(n)
+    existing.set(url, list)
+  }
+  const occupied = new Set(binding.links.map(l => l.node.id))
   const existingFolders = new Set(remote.nodes.filter(n => n.type === 'folder' && !n.deletedAt)
     .map(n => JSON.stringify([n.spaceId, n.parentId, n.title])))
   const paths = new Map<string, string>()
   const space = binding.spaces.find(s => s.id === binding.active)!.name
   const uploads: { title: string; path: string }[] = []
-  for (const {native, node} of after.links) {
+  const reused: typeof uploads = []
+  const matches: Link[] = []
+  const parents = new Map<string, string>()
+  for (const link of after.links) {
+    const { native, node } = link
     const path = node.parentId ? paths.get(node.parentId) : space
     requireSafe(path !== undefined, conflict)
     if (node.type === 'folder') paths.set(node.id, path + ' / ' + node.title)
     if (!additional.has(native)) continue
-    requireSafe(node.spaceId === binding.active && (node.type === 'bookmark'
-      ? !existing.has(new URL(node.url).href)
-      : !existingFolders.has(JSON.stringify([node.spaceId, node.parentId, node.title]))), changed)
+    requireSafe(node.spaceId === binding.active, changed)
+    if (node.parentId) node.parentId = parents.get(node.parentId) ?? node.parentId
+    // A lost commit acknowledgement may be followed by another edit.
+    // Use the journal's exact IDs to recognize even nested additions.
+    const saved = prior.get(native)
+    if (saved) {
+      requireSafe(saved.type === node.type && saved.title === node.title && saved.url === node.url &&
+        saved.spaceId === node.spaceId && saved.parentId === node.parentId && !occupied.has(saved.id), changed)
+      if (node.type === 'folder') parents.set(node.id, saved.id)
+      occupied.add(saved.id)
+      link.node = saved
+      matches.push(link)
+      reused.push({title:node.title || node.url, path})
+      continue
+    }
+    if (node.type === 'bookmark') {
+      const candidates = existing.get(new URL(node.url).href)
+      if (candidates) {
+        // Only an explicit, fresh preview may connect an identical new leaf
+        // under the same already-proven parent. Never match across spaces.
+        const target = candidates[0]!
+        requireSafe(candidates.length === 1 && !occupied.has(target.id) &&
+          target.parentId === node.parentId && target.spaceId === node.spaceId && target.title === node.title, changed)
+        occupied.add(target.id)
+        link.node = target
+        matches.push(link)
+        reused.push({title: node.title || node.url, path})
+        continue
+      }
+    } else requireSafe(!existingFolders.has(JSON.stringify([node.spaceId, node.parentId, node.title])), changed)
     uploads.push({ title: node.title || node.url, path })
   }
-  return uploads
+  return { uploads, reused, matches }
 }
 
 export async function locateBinding(
   tree: NativeNode[], index: Map<string, NativeNode>, api: BookmarksApi,
-  client: NativeClient, validate: (value: unknown) => void,
+  client: NativeClient, validate: (value: unknown) => void, gate?: StorageState['relinkPending'],
 ) {
   const {bar, other} = roots(tree, 'local')
   requireSafe(!tree[0]?.children?.some(n => n.syncing || n.source === 'firefox'), unsupported)
@@ -153,16 +192,43 @@ export async function locateBinding(
     const date = (index.get(id) as NativeNode & {dateAdded?: number}).dateAdded
     requireSafe(date && date > proof.at, changed)
   }
-  requireSafe(await originalDigest(before, binding, proof.active, added) === proof.beforeDigest, conflict)
-  const uploads = uploadList(binding, captured.binding, added, remote)
+  const extras = new Set(added)
+  // Private-only additions must never enter the upload plan. Keep all
+  // pre-checkpoint private descendants in the exact identity comparison.
+  function privateChildren(n: NativeNode) {
+    for (const child of n.children ?? []) {
+      const date = (child as NativeNode & {dateAdded?: number}).dateAdded
+      if (gate && date && date > proof.at) extras.add(child.id)
+      privateChildren(child)
+    }
+  }
+  for (const id of [...proof.fixed, proof.archive]) {
+    const n = index.get(id)
+    requireSafe(n, conflict)
+    privateChildren(n)
+  }
+  requireSafe(await originalDigest(before, binding, proof.active, extras) === proof.beforeDigest, conflict)
+  const prior = new Map<string, NodeRecord>()
+  if (gate) {
+    const attempt = gate.attempt
+    const committed = attempt && attempt.request.changes.every(c => equal(rows.get(c.after.id), c.after))
+    for (const l of committed ? attempt.after.links : gate.reused) {
+      if (linked.has(l.native)) continue
+      requireSafe(equal(rows.get(l.node.id), l.node), changed)
+      prior.set(l.native, l.node)
+    }
+  }
+  const { uploads, reused, matches } = uploadList(binding, captured.binding, added, remote, prior)
+  const changes = captured.binding.links.filter(l => added.has(l.native) && !rows.has(l.node.id))
+    .map(l => ({before: null, after: l.node}))
 
   // Dry run against a temporary view, without queuing or committing changes.
-  const future = {...remote, nodes: [...remote.nodes, ...captured.changes.map(c => c.after)]}
+  const future = {...remote, nodes: [...remote.nodes, ...changes.map(c => c.after)]}
   const steps = projection(before, captured.binding, future).steps
   requireSafe(steps.every(s => s.kind === 'create' || (s.kind === 'move' && s.parent !== binding.archive)), conflict)
   const bound = new Set(spaces.map(s => s.id))
   if (hasPublicSpace(remote)) bound.add(PUBLIC_SPACE)
-  const mapped = new Set(links.map(l => l.node.id))
+  const mapped = new Set(captured.binding.links.map(l => l.node.id))
   const downloads = remote.nodes.filter(n => bound.has(n.spaceId) && !n.deletedAt && !mapped.has(n.id)).length
   requireSafe(steps.filter(s => s.kind === 'create').length === downloads, conflict)
 
@@ -174,6 +240,7 @@ export async function locateBinding(
     count(index.get(id)!)
   }
   index.get(proof.archive)!.children!.forEach(count)
-  const relink: RecoveryPreview['relink'] = {at: proof.at, uploads, downloads, privateNodes}
-  return { binding, before, relink, revision: remote.revision }
+  const relink: RecoveryPreview['relink'] = {at: proof.at, uploads, downloads, privateNodes,
+    ...(reused.length ? {reused} : {})}
+  return { binding, before, relink, revision: remote.revision, remote, changes, after: captured.binding, matches }
 }
