@@ -134,6 +134,7 @@ async fn route(req: Request<Incoming>, app: Arc<App>) -> Result<Resp> {
             json!({"ok":true})
         }
         "preferences" if !ipc => app.update_preferences(&msg)?,
+        "checkDesktopUpdate" if !ipc => crate::updates::check(&msg).await?,
         "navigationSite" if !ipc => crate::navigation::site::handle(&app, &msg).await?,
         "navigationTransfer" if !ipc => crate::navigation::transfer::handle(&app, &msg).await?,
         "syncAudit" if ipc => store::sync_audit(&*app.db()?, &msg)?,

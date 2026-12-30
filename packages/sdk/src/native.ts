@@ -1,5 +1,5 @@
 import {
-  type BindingLookup, type BindingProof, type HostInfo, validBuildInfo,
+  type BindingLookup, type BindingProof, type HostInfo, validBuildInfo, type DesktopUpdate, isDesktopUpdate,
   isObject, isRemoteState, requireCompatible, type ApplyRequest, type BackupRequest, type NativeRequest,
   type NodeRecord, type RemoteState,
   isNavigationCapture, isNavigationOffline, isNavigationOfflineResult, isNavigationResult,
@@ -22,6 +22,7 @@ function bindingProof(data: Record<string, unknown>): data is Record<string, unk
 export function createNativeClient(send: (request: NativeRequest) => Promise<unknown>) {
   let incompatible = false
   function request(message: { action: 'hostInfo'; wake?: false }): Promise<HostInfo>
+  function request(message: { action: 'checkDesktopUpdate'; wake: false }): Promise<DesktopUpdate>
   function request(message: { action: 'open' }): Promise<{ ok: true; url: string }>
   function request(message: Extract<NativeRequest, { action: 'state' }>): Promise<RemoteState>
   function request(message: ApplyRequest): Promise<{ status: 'queued' | 'committed' }>
@@ -60,6 +61,8 @@ export function createNativeClient(send: (request: NativeRequest) => Promise<unk
     }
     if (message.action === 'hostInfo' && (typeof data.hostVersion !== 'string' || !validBuildInfo(data)))
       throw new Error('请检查 Yopo 本机程序是否已升级。')
+    if (message.action === 'checkDesktopUpdate' && !isDesktopUpdate(data))
+      throw new Error('无法核对官网更新清单。')
     if (message.action === 'lookupBinding' && !bindingProof(data))
       throw new Error('无法验证本机切换备份。')
     if (message.action === 'open' && typeof data.url !== 'string') throw new Error('未返回本机导航地址。')

@@ -14,6 +14,7 @@ mod sync;
 mod tray;
 #[cfg(unix)]
 mod unix;
+mod updates;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::Connection;
@@ -30,6 +31,7 @@ use std::{
 pub const PROTOCOL_VERSION: u32 = 1;
 
 fn annotate_build(response: &mut serde_json::Value) {
+    response["desktopUpdateVersion"] = 1.into();
     response["buildChannel"] = env!("YOPO_BUILD_CHANNEL").into();
     let id = env!("YOPO_BUILD_ID");
     if !id.is_empty() {

@@ -1,4 +1,4 @@
-import type { NodeRecord, Space } from './library.ts'
+import type { DesktopUpdate, NodeRecord, Space } from './library.ts'
 import type { RemoteState } from './native.ts'
 import type { CommandResult, LinkCheck, LinkReport, PreviewCommand, PreviewResult, SyncConfig, WebState } from './web.ts'
 
@@ -31,6 +31,13 @@ function isNode(value: unknown): value is NodeRecord {
 export function validBuildInfo(value: Record<string, unknown>) {
   return (value.buildChannel === undefined || ['local','preview','release'].some(c => c === value.buildChannel)) &&
     (value.buildId === undefined || (typeof value.buildId === 'string' && /^[a-f0-9]{8}$/i.test(value.buildId)))
+}
+
+export function isDesktopUpdate(value: unknown): value is DesktopUpdate {
+  return isObject(value) && value.ok === true && typeof value.version === 'string' &&
+    /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(value.version) &&
+    (value.buildChannel === 'preview' || value.buildChannel === 'release') &&
+    typeof value.buildId === 'string' && /^[a-f0-9]{8}$/.test(value.buildId)
 }
 
 export function isRemoteState(value: unknown): value is RemoteState {

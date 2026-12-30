@@ -68,9 +68,21 @@ test('installer handshake proves host registration without starting a daemon or 
   const result=a.native({action:'hostInfo'})
   assert.equal(result.ok,true)
   assert.match(result.hostVersion,/^\d+\.\d+\.\d+/)
+  assert.equal(result.desktopUpdateVersion,1)
   assert(['local','preview','release'].includes(result.buildChannel))
   if (result.buildId || result.buildChannel !== 'local') assert.match(result.buildId,/^[a-f0-9]{8}$/i)
   for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
+})
+
+test('desktop update rejects caller-controlled URLs before any request or service wake',async t=>{
+  const a=profile(t)
+  const invalid={action:'checkDesktopUpdate',endpoint:'https://example.invalid/private'}
+  assert.equal(a.native({...invalid,wake:false}).ok,false)
+  assert.equal(a.native({action:'checkDesktopUpdate',wake:true}).ok,false)
+  for(const file of ['session.json','yopo.db','inbox.db']) assert(!existsSync(join(a.dir,file)))
+  await a.start()
+  assert.equal((await a.send()).desktopUpdateVersion,1)
+  assert.equal((await a.request(invalid)).ok,false)
 })
 
 function bookmark(id,spaceId='work'){

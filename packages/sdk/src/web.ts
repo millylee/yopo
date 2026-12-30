@@ -1,4 +1,5 @@
 import {
+  isDesktopUpdate, type DesktopUpdate,
   protocolVersion, requireCompatible, isCommandResult, isObject, isPreviewResult, isWebState, type CommandResult, type PreviewCommand,
   isLinkReport, type LinkCheck, type LinkReport, type PreviewResult, type WebCommand, type WebState,
   isNavigationMeta, isNavImageBatch, isNavigationImages, isNavigationWrite, isNavigationResult,
@@ -10,6 +11,7 @@ import {
 
 export interface WebClient {
   state(): Promise<WebState>
+  checkDesktopUpdate(): Promise<DesktopUpdate>
   navigationMeta(): Promise<NavigationMeta>
   navigationImages(images: NavImageRequest[]): Promise<NavigationImages>
   navigationSave(command: NavigationSave): Promise<NavigationResult>
@@ -23,7 +25,7 @@ export interface WebClient {
 
 /** Only the daemon serving the page can receive bookmark and credential writes. */
 export function createWebClient(transport: typeof fetch = globalThis.fetch): WebClient {
-  async function request(command?: WebCommand | PreviewCommand | LinkCheck | NavigationCommand): Promise<unknown> {
+  async function request(command?: WebCommand | PreviewCommand | LinkCheck | NavigationCommand | {action:'checkDesktopUpdate'}): Promise<unknown> {
     const headers: Record<string, string> = { 'X-Yopo': '1', 'X-Yopo-Protocol': String(protocolVersion) }
     if (command) headers['Content-Type'] = 'application/json'
     const options: RequestInit = {
@@ -36,7 +38,7 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
       // the document suppresses referrers. Keep the daemon's origin check intact.
       referrerPolicy: command ? 'same-origin' : 'no-referrer',
       redirect: 'error',
-      signal: AbortSignal.timeout(command ? 120000 : 10000),
+      signal: AbortSignal.timeout(command && command.action !== 'checkDesktopUpdate' ? 120000 : 10000),
     }
     let response: Response
     let data: unknown
@@ -63,6 +65,11 @@ export function createWebClient(transport: typeof fetch = globalThis.fetch): Web
     return data
   }
   return {
+    async checkDesktopUpdate() {
+      const data = await request({action:'checkDesktopUpdate'})
+      if (!isDesktopUpdate(data)) throw new Error('无法核对官网更新清单。')
+      return data
+    },
     async navigationMeta() {
       const data = await request({action: 'navigationMeta'})
       if (!isNavigationMeta(data)) throw new Error('导航数据不完整，请确认本地服务版本。')

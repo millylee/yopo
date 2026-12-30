@@ -194,6 +194,10 @@ async fn relay(dir: &Path, mut req: Value) -> Result<Value> {
         return Ok(json!({"ok":false,"protocolVersion":crate::PROTOCOL_VERSION,
             "error":"扩展与本机程序协议不兼容，未提交改动。请先升级并核对备份。"}));
     }
+    if action == "checkDesktopUpdate" {
+        ensure!(!wake_allowed, "更新检查不能唤醒本机服务。");
+        return crate::updates::check(&req).await;
+    }
     if action == "lookupBinding" {
         return lookup::find(dir, &req);
     }

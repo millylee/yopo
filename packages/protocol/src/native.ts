@@ -1,4 +1,4 @@
-import type { BuildInfo, BoundSpace, Space, NodeRecord, Change } from './library.ts'
+import type { BuildInfo, DesktopUpdate, BoundSpace, Space, NodeRecord, Change } from './library.ts'
 import type { NavigationOffline, NavigationCapture, NavigationOfflineResult, NavigationResult } from './navigation.ts'
 
 // The browser adapter translates browser-specific flags and root names only.
@@ -90,6 +90,7 @@ export type NativeRequest =
   | NavigationOffline
   | NavigationCapture
   | { action: 'hostInfo'; wake?: false }
+  | { action: 'checkDesktopUpdate'; wake: false }
   | { action: 'open' }
   | { action: 'state'; offset: number; wake: boolean }
   | { action: 'watch'; revision: number; wake: boolean }
@@ -122,6 +123,7 @@ export type NativeResponse =
   | NavigationResult
   | { ok: false; error: string }
   | HostInfo
+  | DesktopUpdate
   | { ok: true; url: string }
   | { ok: true; status: 'committed' | 'queued'; revision?: number }
   | ({ ok: true } & RemoteState)

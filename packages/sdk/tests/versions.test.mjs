@@ -2,6 +2,28 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createNativeClient, createWebClient } from '../src/index.ts'
 
+test('only an explicit desktop check can request public update metadata', async () => {
+  const calls = []
+  const manifest = { ok: true, version: '0.9.1', buildId: 'abcd1234', buildChannel: 'release' }
+  const web = createWebClient(async (url, options) => {
+    assert.equal(url, '/api/command')
+    calls.push(JSON.parse(options.body))
+    return Response.json(manifest)
+  })
+  const native = createNativeClient(async message => {
+    calls.push(message)
+    return {...manifest}
+  })
+  assert.deepEqual(calls, [])
+  const check = {action:'checkDesktopUpdate',wake:false}
+  assert.deepEqual(await web.checkDesktopUpdate(),manifest)
+  assert.deepEqual(await native.request(check),manifest)
+  assert.deepEqual(calls,[{action:'checkDesktopUpdate'},check])
+  manifest.buildChannel = 'local'
+  await assert.rejects(web.checkDesktopUpdate(),/更新清单/)
+  await assert.rejects(native.request(check),/更新清单/)
+})
+
 test('manual version checks use hostInfo alone and accept legacy hosts', async () => {
   const calls = []
   const reply = {ok:true, hostVersion:'0.9.0'}
